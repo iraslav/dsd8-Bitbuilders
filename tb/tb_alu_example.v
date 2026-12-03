@@ -84,9 +84,11 @@ module tb_alu_example;
         input [7:0] fa, fb;
         input [3:0] fop;
         reg result7, a7;
+        reg [7:0] expected_value;
         begin
             a7 = fa[7];
-            result7 = expected_result(fa, fb, fop)[7];
+            expected_value = expected_result(fa, fb, fop);
+            result7 = expected_value[7];
             case (fop)
                 4'h4:    expected_overflow = (fa[7] == fb[7]) && (result7 != a7);
                 4'h5, 4'hB: expected_overflow = (fa[7] != fb[7]) && (result7 != a7);
@@ -140,6 +142,14 @@ module tb_alu_example;
             check(8'h01, a, 4'h4, "ADD corner (b)");
             check(a, 8'h01, 4'h5, "SUB corner (a)");
             check(8'h01, a, 4'h5, "SUB corner (b)");
+        end
+
+        // Section 8.5 (R24/R25) Constrained-random loop (10,000 iterations)
+        for (i = 0; i < 10000; i = i + 1) begin
+            a = $random;
+            b = $random;
+            op = 4'h4 + ($random & 3'b111); // 4'h4 .. 4'hB
+            check(a, b, op, "RANDOM");
         end
 
         if (errors == 0) begin

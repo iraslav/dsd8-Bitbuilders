@@ -148,6 +148,10 @@ module tb_dsd8;
     initial begin
         f = $fopen(TRACE_FILE, "w");
         seq = 1;
+        if ($test$plusargs("vcd")) begin
+            $dumpfile("cpu_waveform.vcd");
+            $dumpvars(0, tb_dsd8);
+        end
     end
 
     always @(posedge clk) begin
