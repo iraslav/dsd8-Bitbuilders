@@ -27,8 +27,12 @@ module prog_counter (
     always @(posedge clk) begin
         if (!rst_n) begin
             pc <= 9'h000;
-        end else begin
-            pc <= pc;   // TODO: implement pc_en / pc_load / increment per Section 2.5
+        end else if (pc_en) begin
+            if (pc_load) begin
+                pc <= branch_addr;
+            end else begin
+                pc <= pc + 9'h001;
+            end
         end
     end
 
