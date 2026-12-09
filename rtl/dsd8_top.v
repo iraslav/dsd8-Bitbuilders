@@ -2,9 +2,11 @@
 // Owner: shared (whole team integrates this together)
 // Spec: Section 5.1. Port list is FROZEN -- do not rename or resize.
 //
-// Integrated with Watchdog Timer:
-//   - Watchdog expired output drives LED[7] as an immediate visual alarm
-//   - Watchdog reset request pulse resets the CPU if reset-on-expiry is enabled
+// Integrated add-on peripherals (both live inside io_bus, reached with IN/OUT):
+//   - 16-bit timer, ports 0x30 (low byte), 0x31 (control/status), 0x32 (high byte)
+//   - Watchdog timer, ports 0x50-0x55:
+//       * expired output drives LED[7] as an immediate visual alarm
+//       * reset request pulse resets the CPU if reset-on-expiry is enabled
 
 `ifndef DSD8_TOP_V
 `define DSD8_TOP_V
@@ -24,7 +26,9 @@ module dsd8_top (
     wire [15:0] imem_data;
     wire [7:0]  io_port, io_wdata, io_rdata;
     wire        io_rd, io_wr, io_ready;
-    wire [7:0]  seg_value, seg_enable;
+    // verilator lint_off UNUSEDSIGNAL
+    wire [7:0]  seg_value, seg_enable;   // only the low 7 / 4 bits reach the pins
+    // verilator lint_on UNUSEDSIGNAL
     wire [7:0]  bus_leds;
     wire        wd_expired;
     wire        wd_reset_req;
