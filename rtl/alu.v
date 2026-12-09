@@ -123,4 +123,3 @@ module alu (
 endmodule
 
 `endif
-
