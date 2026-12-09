@@ -14,10 +14,18 @@ runs it, and greps for that line.
 Exit code is non-zero if any testbench fails, is missing the expected
 output line, or does not compile.
 """
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
+
+# Auto-detect Icarus Verilog on Windows if not already in PATH
+if sys.platform == "win32" and shutil.which("iverilog") is None:
+    for candidate in [r"C:\iverilog\bin", r"C:\iverilog\gtkwave\bin", r"C:\Program Files\iverilog\bin"]:
+        if os.path.isdir(candidate):
+            os.environ["PATH"] = candidate + os.pathsep + os.environ.get("PATH", "")
+
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 RTL = REPO_ROOT / "rtl"
@@ -49,7 +57,7 @@ def main():
     results = []
     for tb_path in tb_files:
         sim_bin = BUILD_DIR / (tb_path.stem + ".vvp")
-        compile_cmd = ["iverilog", "-g2005", "-o", str(sim_bin)] + rtl_sources + [str(tb_path)]
+        compile_cmd = ["iverilog", "-g2005", "-I" + str(RTL), "-o", str(sim_bin)] + rtl_sources + [str(tb_path)]
         r = run(compile_cmd)
         if r.returncode != 0:
             results.append((tb_path.name, "ERROR", f"compile failed:\n{r.stdout}{r.stderr}"))
