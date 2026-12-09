@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    participant CPU as DSD-8 CPU
+    participant BUS as IO Bus (0x50-0x55)
+    participant WDT as Watchdog Timer
+    participant LED as LED 7 (Alarm)
+
+    Note over CPU,WDT: Cycle 0: Initialization (RELOAD = 3, PRESCALE = 1)
+    CPU->>BUS: OUT 0x51, 3 (RELOAD = 3)
+    BUS->>WDT: reload_reg = 3
+    CPU->>BUS: OUT 0x52, 1 (PRESCALE = 1)
+    BUS->>WDT: presc_reg = 1
+    CPU->>BUS: OUT 0x50, 1 (Enable Watchdog)
+    BUS->>WDT: ctrl_reg[0] = 1 (Starts counting)
+
+    Note over WDT: Cycle 1-2: presc_count (1 -> 0) => presc_tick 1 => down_count: 3 -> 2
+    Note over WDT: Cycle 3-4: presc_count (1 -> 0) => presc_tick 2 => down_count: 2 -> 1
+    Note over WDT: Cycle 5-6: presc_count (1 -> 0) => presc_tick 3 => down_count: 1 -> 0
+    Note over WDT: Cycle 7-8: presc_count (1 -> 0) => presc_tick 4 => down_count reaches 0!
+
+    Note over WDT,LED: Cycle 8: Timeout Reached! (8 cycles = (3+1)*(1+1))
+    WDT->>LED: expired = 1 (LED 7 turns ON)
+    Note over WDT: Sticky expired flag remains HIGH
+
+    Note over CPU,WDT: Recovery / Service Scenario
+    CPU->>BUS: IN R7, 0x54 (Read WD_STATUS)
+    BUS-->>CPU: Returns 0x03 (enabled=1, expired=1)
+    CPU->>BUS: OUT 0x54, 0x00 (Clear expired flag)
+    BUS->>WDT: expired_reg = 0
+    WDT->>LED: expired = 0 (LED 7 turns OFF)
+    CPU->>BUS: OUT 0x53, 0xA5 (Valid Kick)
+    BUS->>WDT: down_count = 3, presc_count = 1 (Counter Reloaded!)

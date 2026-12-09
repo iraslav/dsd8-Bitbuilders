@@ -1,0 +1,46 @@
+flowchart LR
+    subgraph TOP ["Top Module: dsd8_top.v"]
+        subgraph CPU ["CPU: dsd8_cpu.v"]
+            direction TB
+            REG["Register File (R0-R7)"]
+            ALU["ALU & Flags (Z,N,C,V)"]
+            PC["Program Counter (9-bit)"]
+            CU["Control Unit & Decoder"]
+        end
+
+        subgraph BUS ["IO Bus: io_bus.v"]
+            direction TB
+            DEC["Address Decoder"]
+            P0["0x00-0x02: Switches/Buttons/LEDs"]
+            P1["0x10-0x11: Seven Segment"]
+            P2["0x20-0x40: UART/Timer/SLOW_ECHO"]
+            P3["0x50-0x55: Watchdog Timer"]
+        end
+
+        subgraph WDT ["Watchdog Timer: watchdog_timer.v"]
+            direction TB
+            CTRL["0x50: Control Register<br/>(bit 0: en, bit 1: reset_en)"]
+            RELOAD["0x51: Reload Register"]
+            PRESC["0x52: Prescaler Register"]
+            COUNT["0x55: Down Counter"]
+            KICK["0x53: Kick Detector (0xA5)"]
+            EXP["0x54: Sticky Expired Flag"]
+            RSTGEN["Reset Request Generator"]
+        end
+
+        LED["LED 7<br/>(Watchdog Alarm)"]
+    end
+
+    CPU <==>|"IO Bus<br/>(io_port, wdata, rdata, rd, wr, ready)"| BUS
+    BUS <==>|"Ports 0x50-0x55"| WDT
+    WDT ==>|"expired (Active-High)"| LED
+    WDT -.->|"wd_reset_req (Pulse)"| CPU
+
+    classDef cpuStyle fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff;
+    classDef busStyle fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#fff;
+    classDef wdtStyle fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff;
+    classDef ledStyle fill:#7f1d1d,stroke:#ef4444,stroke-width:2px,color:#fff;
+    class CPU cpuStyle;
+    class BUS busStyle;
+    class WDT wdtStyle;
+    class LED ledStyle;

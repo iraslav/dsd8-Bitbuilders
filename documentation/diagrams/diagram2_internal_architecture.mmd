@@ -1,0 +1,36 @@
+graph TD
+    CLK["System Clock (clk)"] --> PRESC_CNT["Prescaler Down-Counter<br/>(counts down to 0)"]
+    PRESC_REG["WD_PRESC Register (0x52)"] -->|Reload value| PRESC_CNT
+
+    PRESC_CNT -->|"presc_tick (when presc_cnt == 0)"| DOWN_CNT["Down Counter (WD_COUNT 0x55)<br/>(decrements on presc_tick)"]
+    RELOAD_REG["WD_RELOAD Register (0x51)"] -->|Reload value| DOWN_CNT
+
+    KICK_IN["IO Write to Port 0x53<br/>(WD_KICK)"] --> KICK_CHK{"Key == 0xA5?"}
+    KICK_CHK -->|YES: Valid Kick| RELOAD_ACT["Reload Down-Counter & Prescaler<br/>(PRIORITY OVER EXPIRY)"]
+    KICK_CHK -->|NO: Invalid Key| IGNORE["Ignore Write<br/>(No effect on counter)"]
+    RELOAD_ACT --> DOWN_CNT
+    RELOAD_ACT --> PRESC_CNT
+
+    DOWN_CNT --> TIMEOUT_CHK{"Counter == 0 & presc_cnt == 0?"}
+    TIMEOUT_CHK -->|YES: Timeout Reached| SET_EXP["Set Sticky Expired Flag<br/>(WD_STATUS[0] = 1)"]
+    TIMEOUT_CHK -->|NO| CONT["Continue Counting"]
+
+    SET_EXP --> LED["Turn ON LED 7<br/>(Hardware Alarm)"]
+    SET_EXP --> RST_CHK{"Reset-on-Expiry Enabled?<br/>(WD_CTRL[1] == 1)"}
+    RST_CHK -->|YES| RST_PULSE["Pulse wd_reset_req = 1<br/>(Resets CPU via cpu_rst_n)"]
+    RST_CHK -->|NO| NO_RST["Alarm Only<br/>(CPU continues)"]
+
+    SW_CLEAR["Software Write to Port 0x54<br/>(WD_STATUS)"] -->|"Clear Flag"| CLR_EXP["Clear Expired Flag<br/>(Expired = 0, LED 7 OFF)"]
+    CLR_EXP --> SET_EXP
+
+    classDef clockStyle fill:#0369a1,stroke:#38bdf8,stroke-width:2px,color:#fff;
+    classDef prescStyle fill:#0e7490,stroke:#22d3ee,stroke-width:2px,color:#fff;
+    classDef countStyle fill:#581c87,stroke:#c084fc,stroke-width:2px,color:#fff;
+    classDef kickStyle fill:#78350f,stroke:#f59e0b,stroke-width:2px,color:#fff;
+    classDef alarmStyle fill:#7f1d1d,stroke:#ef4444,stroke-width:2px,color:#fff;
+
+    class CLK clockStyle;
+    class PRESC_CNT,PRESC_REG prescStyle;
+    class DOWN_CNT,RELOAD_REG countStyle;
+    class KICK_IN,KICK_CHK,RELOAD_ACT kickStyle;
+    class SET_EXP,LED,RST_PULSE alarmStyle;

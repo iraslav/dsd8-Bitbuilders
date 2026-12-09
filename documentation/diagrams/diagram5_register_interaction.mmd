@@ -1,0 +1,34 @@
+flowchart LR
+    subgraph CPU ["DSD-8 CPU"]
+        direction TB
+        IN_INSTR["IN Rd, port<br/>(Reads 8-bit value from port into Rd)"]
+        OUT_INSTR["OUT port, Rs<br/>(Writes 8-bit value from Rs to port)"]
+    end
+
+    subgraph BUS ["IO Bus (io_bus.v)"]
+        direction TB
+        DEC["Address Decoder<br/>Ports 0x50 - 0x55"]
+    end
+
+    subgraph REGS ["Watchdog Registers (watchdog_timer.v)"]
+        direction TB
+        R50["0x50: WD_CTRL [R/W]<br/>bit 0: enable<br/>bit 1: reset_on_expiry"]
+        R51["0x51: WD_RELOAD [R/W]<br/>8-bit counter reload value"]
+        R52["0x52: WD_PRESC [R/W]<br/>8-bit prescaler reload value"]
+        R53["0x53: WD_KICK [W]<br/>Write 0xA5 to service watchdog"]
+        R54["0x54: WD_STATUS [R/W]<br/>bit 0: sticky expired flag<br/>bit 1: enabled flag<br/>Write 0x00 to clear"]
+        R55["0x55: WD_COUNT [R]<br/>Current down-counter value"]
+    end
+
+    OUT_INSTR ==>|"io_port, io_wdata, io_wr"| DEC
+    DEC ==>|"Write to 0x50-0x54"| REGS
+    REGS ==>|"Read from 0x50-0x52, 0x54, 0x55"| DEC
+    DEC ==>|"io_rdata, io_ready"| IN_INSTR
+
+    classDef cpuStyle fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#fff;
+    classDef busStyle fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#fff;
+    classDef regStyle fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff;
+
+    class CPU,IN_INSTR,OUT_INSTR cpuStyle;
+    class BUS,DEC busStyle;
+    class REGS,R50,R51,R52,R53,R54,R55 regStyle;
