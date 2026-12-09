@@ -12,7 +12,7 @@ The intended design combines a **16-bit programmable timer** with a **watchdog c
 
 ### what does the system actually do?
 
-Imagine a small embedded controller that must calculate a result, wait for a defined interval and recover if its program stops making progress. The CPU performs the calculation. The timer acts like a stopwatch running alongside the CPU. The watchdog acts like a supervisor that expects periodic confirmation that the program is still making progress. These are three distinct jobs, carried out by hardware working together.
+A small embedded controller that must calculate a result, wait for a defined interval and recover if its program stops making progress. The CPU performs the calculation. The timer acts like a stopwatch running alongside the CPU. The watchdog acts like a supervisor that expects periodic confirmation that the program is still making progress. These are three distinct jobs, carried out by hardware working together.
 
 **Reading guide:** [Architecture](#2-system-overview) → [Instruction execution](#3-from-assembly-to-hardware-the-execution-story) → [Timer](#4-add-on-a-16-bit-programmable-timer-intended-design) → [Watchdog](#5-add-on-b-watchdog-counter-supplied-rtl) → [Waveforms](#timing-diagrams-and-waveform-analysis) → [Verification](#6-verification-and-measured-instruction-frequency).
 
