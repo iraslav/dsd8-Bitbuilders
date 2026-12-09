@@ -51,14 +51,15 @@ module dsd8_cpu (
     always @(*) begin
         io_port_r = imem_data[7:0];
         io_wdata_r = regs[imem_data[11:9]];
-        io_rd_r = !halted_r && imem_data[15:12] == 4'hE && !imem_data[8];
-        io_wr_r = !halted_r && imem_data[15:12] == 4'hE && imem_data[8];
+        io_rd_r = rst_n && !halted_r && imem_data[15:12] == 4'hE && !imem_data[8];
+        io_wr_r = rst_n && !halted_r && imem_data[15:12] == 4'hE && imem_data[8];
     end
 
     always @(posedge clk) begin : execute
         reg [3:0] op;
         reg [2:0] rd, rs1, rs2, cond;
         reg [7:0] a, b, result, addr, value;
+        reg [8:0] sum9;
         reg [8:0] next_pc;
         reg carry, overflow, taken;
 
@@ -122,7 +123,7 @@ module dsd8_cpu (
                 end
                 4'h4, 4'h5: begin
                     if (op == 4'h4) begin
-                        result = a + b; carry = (a + b) > 8'hff;
+                        sum9 = {1'b0, a} + {1'b0, b}; result = sum9[7:0]; carry = sum9[8];
                         overflow = (a[7] == b[7]) && (result[7] != a[7]);
                     end else begin
                         result = a - b; carry = (a >= b);
