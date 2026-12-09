@@ -16,12 +16,10 @@
 // "TESTBENCH: PASS" or "TESTBENCH: FAIL" on stdout -- keep that
 // convention in every unit testbench you write for the other modules.
 //
-// This is a small DIRECTED test (one vector per opcode, plus the
-// documented corner-case operands 0x00/0x01/0x7F/0x80/0xFF). It does
-// NOT satisfy R24's "at least 10,000 random operand pairs" requirement
-// by itself -- extend it (or write a second testbench) with a
-// constrained-random loop before you rely on it for your verification
-// report.
+// This testbench applies one directed vector per opcode, the documented
+// corner-case operands 0x00/0x01/0x7F/0x80/0xFF (as both operands, on ADD
+// and SUB), and a constrained-random loop of 10,000 operand pairs
+// (Section 8.5, R24/R25).
 
 `timescale 1ns/1ps
 

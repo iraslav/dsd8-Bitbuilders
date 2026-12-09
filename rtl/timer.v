@@ -22,9 +22,8 @@
 //     counter neither increments nor wraps in the cycle of the write.
 //   - `overflow` is a one-clock pulse in the cycle AFTER the wrap
 //     (registered), and `ovf_flag` is the sticky version firmware can poll.
-//   - This timer is 16 bits wide. Port 0x30 still returns just the low
-//     byte (as the earlier 8-bit version of this file did), so older
-//     8-bit-only code keeps working.
+//   - 0x30 is backwards compatible with the old 8-bit timer: it still
+//     returns the count's low byte.
 
 `ifndef TIMER_V
 `define TIMER_V

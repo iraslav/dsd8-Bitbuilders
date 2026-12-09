@@ -40,20 +40,7 @@ module dsd8_ref_peripherals (
         else        free_counter <= free_counter + 3'b001;
     end
 
-    // ---- timer model: ports 0x30 (read count) / 0x31 (write control) ----
-    reg [7:0] timer_count;
-    reg       timer_enable;
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            timer_count  <= 8'h00;
-            timer_enable <= 1'b0;
-        end else if (periph_wr && periph_port == 8'h31) begin
-            timer_enable <= periph_wdata[0];
-            if (periph_wdata[1]) timer_count <= 8'h00;
-        end else if (timer_enable) begin
-            timer_count <= timer_count + 8'h01;
-        end
-    end
+    // (The timer at ports 0x30-0x32 now lives in rtl/timer.v, inside io_bus.)
 
     // ---- SLOW_ECHO model: port 0x40, holds ready low for 0-7 cycles ----
     reg [7:0] slow_echo_value;
@@ -85,8 +72,6 @@ module dsd8_ref_peripherals (
                 8'h20: periph_ready = 1'b1;                                    // UART_TX: accepted immediately
                 8'h21: begin periph_rdata = 8'h00; periph_ready = 1'b1; end    // UART_RX: never a byte waiting
                 8'h22: begin periph_rdata = 8'h00; periph_ready = 1'b1; end    // UART_STATUS: tx_busy=0, rx_valid=0
-                8'h30: begin periph_rdata = timer_count; periph_ready = 1'b1; end
-                8'h31: periph_ready = 1'b1;
                 8'h40: begin
                     periph_rdata = slow_echo_value;
                     periph_ready = slow_echo_busy && (slow_echo_delay == 3'h0);

@@ -18,10 +18,18 @@ Usage:
     python3 scripts/run_conformance.py sample01_multiply # one test, by stem
 """
 import argparse
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
+
+# Auto-detect Icarus Verilog on Windows if not already in PATH
+if sys.platform == "win32" and shutil.which("iverilog") is None:
+    for candidate in [r"C:\iverilog\bin", r"C:\iverilog\gtkwave\bin", r"C:\Program Files\iverilog\bin"]:
+        if os.path.isdir(candidate):
+            os.environ["PATH"] = candidate + os.pathsep + os.environ.get("PATH", "")
+
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOLS = REPO_ROOT / "tools"
@@ -34,7 +42,7 @@ BUILD_DIR = REPO_ROOT / "build" / "conformance"
 RTL_SOURCES = [
     "dsd8_cpu.v", "prog_counter.v", "instr_memory.v", "instr_decoder.v",
     "register_file.v", "alu.v", "flags_reg.v", "data_memory.v",
-    "control_unit.v", "io_bus.v",
+    "control_unit.v", "watchdog_timer.v", "timer.v", "io_bus.v",
 ]
 
 
@@ -70,6 +78,9 @@ def assemble_and_simulate_gold(asm_path, work_dir):
 def compile_and_simulate_dut(hex_path, work_dir, test_name):
     dut_trace = work_dir / (test_name + ".dut.trace")
     sim_bin = work_dir / (test_name + ".vvp")
+    image_path = REPO_ROOT / "program.hex"
+    default_trace = REPO_ROOT / "dut.trace"
+    shutil.copyfile(hex_path, image_path)
 
     sources = [str(RTL / f) for f in RTL_SOURCES] + [str(PERIPHERALS), str(TB)]
     for src in sources:
@@ -78,14 +89,16 @@ def compile_and_simulate_dut(hex_path, work_dir, test_name):
 
     compile_cmd = [
         "iverilog", "-g2005", "-o", str(sim_bin),
-        f"-Ptb_dsd8.imem.IMAGE=\"{hex_path}\"",
-        f"-Ptb_dsd8.TRACE_FILE=\"{dut_trace}\"",
     ] + sources
     r = run(compile_cmd)
     if r.returncode != 0:
+        image_path.unlink(missing_ok=True)
         return None, f"iverilog compile failed:\n{r.stdout}{r.stderr}"
 
     r = run(["vvp", str(sim_bin)])
+    if default_trace.exists():
+        shutil.move(str(default_trace), str(dut_trace))
+    image_path.unlink(missing_ok=True)
     if r.returncode != 0:
         return None, f"vvp simulation failed:\n{r.stdout}{r.stderr}"
 

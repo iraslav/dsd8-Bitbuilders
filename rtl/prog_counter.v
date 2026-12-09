@@ -33,6 +33,7 @@ module prog_counter (
             end else begin
                 pc <= pc + 9'h001;
             end
+
         end
     end
 
@@ -68,6 +69,7 @@ module prog_counter (
             pc <= 9'h000;
         end else begin
             pc <= pc;   // TODO: implement pc_en / pc_load / increment per Section 2.5
+
         end
     end
 

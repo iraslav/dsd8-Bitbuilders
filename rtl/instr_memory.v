@@ -2,6 +2,9 @@
 // Owner: member A
 // Spec: Section 5.4. Port list is FROZEN.
 
+`ifndef INSTR_MEMORY_V
+`define INSTR_MEMORY_V
+
 module instr_memory #(
     parameter IMAGE = "program.hex"
 ) (
@@ -27,3 +30,5 @@ module instr_memory #(
     // verilator lint_on UNUSEDSIGNAL
 
 endmodule
+
+`endif
