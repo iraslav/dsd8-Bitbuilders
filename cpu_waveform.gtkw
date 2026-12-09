@@ -1,0 +1,40 @@
+[*]
+[*] GTKWave Analyzer Save File
+[*]
+[dumpfile] "cpu_waveform.vcd"
+[savefile] "cpu_waveform.gtkw"
+[timestart] 0
+[size] 1300 800
+[pos] -1 -1
+*-signals-
+tb_dsd8.clk
+tb_dsd8.rst_n
+@28
+tb_dsd8.imem_addr[8:0]
+@20
+tb_dsd8.imem_data[15:0]
+@28
+tb_dsd8.retire
+tb_dsd8.retire_pc[8:0]
+@20
+tb_dsd8.retire_ir[15:0]
+@28
+tb_dsd8.retire_rf_we
+tb_dsd8.retire_rf_addr[2:0]
+@22
+tb_dsd8.retire_rf_data[7:0]
+@28
+tb_dsd8.retire_flags[3:0]
+@22
+tb_dsd8.leds[7:0]
+@28
+tb_dsd8.io_bus_inst.wdt.ctrl_reg[1:0]
+@22
+tb_dsd8.io_bus_inst.wdt.down_count[7:0]
+@28
+tb_dsd8.io_bus_inst.wdt.presc_count[7:0]
+tb_dsd8.io_bus_inst.wdt.expired
+tb_dsd8.io_bus_inst.wdt.reset_req
+tb_dsd8.halted
+[pattern_trace] 1
+[pattern_trace] 0

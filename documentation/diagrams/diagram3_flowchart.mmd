@@ -1,0 +1,35 @@
+flowchart TD
+    START(["START / Reset (rst_n = 0)"]) --> STEP1["1. Configure Reload & Prescaler<br/>OUT 0x51 (RELOAD) & OUT 0x52 (PRESC)"]
+    STEP1 --> STEP2["2. Enable Watchdog Timer<br/>OUT 0x50 (WD_CTRL: bit 0 = 1, bit 1 = reset_en)"]
+    STEP2 --> STEP3["3. Counter Starts Counting<br/>down_count &lt;= RELOAD, presc_cnt &lt;= PRESC"]
+
+    STEP3 --> KICK_CHK{"Did CPU send<br/>valid kick?<br/>(OUT 0x53, 0xA5)"}
+
+    KICK_CHK -->|YES| RELOAD_OP["Reload Counter & Prescaler<br/>down_count &lt;= RELOAD<br/>presc_cnt &lt;= PRESC"]
+    RELOAD_OP --> STEP3
+
+    KICK_CHK -->|NO| COUNT_CHK{"Has Counter<br/>reached zero?<br/>(down_count == 0 & presc_cnt == 0)"}
+
+    COUNT_CHK -->|NO| DECR["Decrement Prescaler / Counter<br/>presc_cnt = presc_cnt - 1"]
+    DECR --> KICK_CHK
+
+    COUNT_CHK -->|YES| TIMEOUT["Watchdog Timeout Reached!"]
+    TIMEOUT --> SET_FLAG["Set Sticky Expired Flag = 1<br/>(WD_STATUS[0] = 1)"]
+    SET_FLAG --> LED_ON["Turn ON LED 7<br/>(Hardware Warning Alarm)"]
+    LED_ON --> RST_CHECK{"Is Reset-on-Expiry<br/>Enabled? (WD_CTRL[1] == 1)"}
+
+    RST_CHECK -->|YES| CPU_RST["Pulse wd_reset_req = 1<br/>Synchronously Reset CPU<br/>(cpu_rst_n pulled low)"]
+    RST_CHECK -->|NO| ALARM_ONLY["Alarm Only<br/>(CPU execution continues)"]
+
+    CPU_RST --> STICKY["Expired flag remains sticky HIGH<br/>Cleared only when software writes to WD_STATUS (0x54)"]
+    ALARM_ONLY --> STICKY
+
+    classDef startStyle fill:#0284c7,stroke:#38bdf8,stroke-width:2px,color:#fff;
+    classDef stepStyle fill:#1e293b,stroke:#475569,stroke-width:1.5px,color:#fff;
+    classDef decisionStyle fill:#312e81,stroke:#a855f7,stroke-width:2px,color:#fff;
+    classDef timeoutStyle fill:#881337,stroke:#fb7185,stroke-width:2px,color:#fff;
+
+    class START startStyle;
+    class STEP1,STEP2,STEP3,DECR,RELOAD_OP,STICKY stepStyle;
+    class KICK_CHK,COUNT_CHK,RST_CHECK decisionStyle;
+    class TIMEOUT,SET_FLAG,LED_ON,CPU_RST timeoutStyle;
