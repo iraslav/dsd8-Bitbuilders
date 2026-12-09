@@ -35,7 +35,9 @@ module watchdog_timer (
     input  wire [7:0]  io_port,
     input  wire [7:0]  io_wdata,
     output reg  [7:0]  io_rdata,
-    input  wire        io_rd,
+    // verilator lint_off UNUSEDSIGNAL
+    input  wire        io_rd,         // unused: reads have no side effects
+    // verilator lint_on UNUSEDSIGNAL
     input  wire        io_wr,
     output wire        io_ready,     // Always 1'b1 (single-cycle register access)
 
