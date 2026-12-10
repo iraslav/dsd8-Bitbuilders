@@ -23,13 +23,15 @@ Every row says where the evidence comes from. **Reported** = a result recorded b
 | Item | Command | Result | Evidence |
 |---|---|---|---|
 | Unit testbenches | `make test` | 11 / 11 pass | Reported |
-| Conformance (8 sample programs vs golden simulator) | `make conformance` | 4 / 8 pass; the 4 failures are peripheral reads the supplied golden model does not know (Section 13) | Reported; cause confirmed by Reviewed |
-| Measured CPI over the 8 programs | cycle count from reset release to `halted` | 1.0001 (cycles = retired + 1 on every program) | Reported; consistent with RTL (Section 14) |
+| Conformance (8 sample programs vs golden simulator) | `make conformance` | 4 / 8 pass; the 4 failures are peripheral reads the supplied golden model does not know (Section 14) | Reported; cause confirmed by Reviewed |
+| Measured CPI over the 8 programs | cycle count from reset release to `halted` | 1.0001 (cycles = retired + 1 on every program) | Reported; consistent with RTL (Section 15) |
 | Constrained-random ALU test (10 000 pairs) | part of `tb_alu_example.v` | present in the file; per-corner coverage counts are **not printed** yet | Reviewed |
 | Lint | `make lint` | not recorded | Pending |
 | Official T01–T40 conformance suite | — | not in our files | Pending |
 | Partner-team design review | — | not held when this was written | Pending |
 | FPGA timing, area | — | not run; no clock-frequency claim is made | Pending |
+| Yosys RTL synthesis (whole design, timer, each module) | `make synth` | scripts and procedure in Section 9; **counts not yet recorded** | Pending |
+| Port-list audit of Section 6.1 against the RTL | `python3 scripts/list_ports.py` | tables written from the signal names used in this report | Pending |
 
 > **Source of truth.** Where an older note disagrees with the RTL in `rtl/`, the RTL wins. Older drafts of this project described the timer at ports `0x44–0x48` with a prescaler, or as an 8-bit timer. The RTL in this repository has a **16-bit timer at ports `0x30–0x32`** (no prescaler). This README follows the RTL.
 
@@ -37,30 +39,47 @@ Every row says where the evidence comes from. **Reported** = a result recorded b
 
 ## Contents
 
-1. [Team and delegation of tasks](#1-team-and-delegation-of-tasks)
+1. [Team and delegation of tasks](#1-team-and-delegation-of-tasks) — introduction, delegation, hand-offs
 2. [Project implementation Gantt chart](#2-project-implementation-gantt-chart)
-3. [Tools used](#3-tools-used)
+3. [Tools and platforms used](#3-tools-and-platforms-used) — flow, alternatives, why we chose ours
 4. [Introduction and the DSD-8 instruction set](#4-introduction-and-the-dsd-8-instruction-set)
 5. [System design requirements (R1–R25)](#5-system-design-requirements-r1r25)
-6. [System architecture](#6-system-architecture)
-7. [Instruction execution, timing and the retirement trace](#7-instruction-execution-timing-and-the-retirement-trace)
-8. [Our additional part: 16-bit timer and watchdog counter](#8-our-additional-part-16-bit-timer-and-watchdog-counter)
-9. [Process of development](#9-process-of-development)
-10. [Module-by-module implementation and integration](#10-module-by-module-implementation-and-integration)
-11. [Reported bugs and how they were resolved](#11-reported-bugs-and-how-they-were-resolved)
-12. [Testbench design strategy](#12-testbench-design-strategy)
-13. [Performance on our testbenches and on others'](#13-performance-on-our-testbenches-and-on-others)
-14. [CPI, bottlenecks and possible design improvements](#14-cpi-bottlenecks-and-possible-design-improvements)
-15. [Key takeaways, challenges and lessons learned](#15-key-takeaways-challenges-and-lessons-learned)
-16. [Known limitations and open items](#16-known-limitations-and-open-items)
-17. [References](#17-references)
-18. [How to run everything](#18-how-to-run-everything)
-19. [Video](#19-video)
-20. [Repository layout](#20-repository-layout)
+6. [System architecture](#6-system-architecture) — 6.1 sub-modules and the scope of their I/O ports
+7. [Instruction execution, timing and the retirement trace](#7-instruction-execution-timing-and-the-retirement-trace) — 7.1 clock-level operation, 7.2 timing diagrams
+8. [Our additional part: 16-bit timer and watchdog counter](#8-our-additional-part-16-bit-timer-and-watchdog-counter) — 8.3 timing diagrams of the timer and watchdog
+9. [RTL synthesis with Yosys](#9-rtl-synthesis-with-yosys) — steps, whole design, the timer in detail
+10. [Process of development](#10-process-of-development)
+11. [Module-by-module implementation and integration](#11-module-by-module-implementation-and-integration)
+12. [Reported bugs and how they were resolved](#12-reported-bugs-and-how-they-were-resolved)
+13. [Testbench design strategy](#13-testbench-design-strategy)
+14. [Performance on our testbenches and on others'](#14-performance-on-our-testbenches-and-on-others)
+15. [CPI, bottlenecks and possible design improvements](#15-cpi-bottlenecks-and-possible-design-improvements)
+16. [Key takeaways, challenges and lessons learned](#16-key-takeaways-challenges-and-lessons-learned)
+17. [Known limitations and open items](#17-known-limitations-and-open-items)
+18. [References](#18-references)
+19. [How to run everything](#19-how-to-run-everything)
+20. [Video](#20-video)
+21. [Repository layout](#21-repository-layout)
 
 ---
 
 ## 1. Team and delegation of tasks
+
+### 1.1 Who we are
+
+**Team Bit Builders** is a team of three students of the Digital System Design course at Sukkur IBA University: **Shiffa Munir**, **Aliza Fazal** and **Noshaba Parveen**. Our project is the **DSD-8**, an 8-bit Harvard microprocessor written in Verilog to a course specification that fixes the instruction set, the module names and ports, and the trace format. We implemented that specification, proved it against a golden reference simulator, and then added two peripherals of our own, a **16-bit timer** and a **watchdog counter**, without changing the instruction set.
+
+**Why we split the work the way we did.** An instruction passes through three stages: it is *found* (fetch), it is *computed* (datapath), and it is *steered and connected to the outside world* (control and I/O). Each member took one stage:
+
+| Member | Stage she owns | One-sentence summary |
+|---|---|---|
+| **A · Shiffa Munir** | Fetch path | decides *which* instruction runs next and splits it into fields |
+| **B · Aliza Fazal** | Datapath | holds the data and does the arithmetic and logic, and remembers the flags |
+| **C · Noshaba Parveen** | Control and I/O | decides what every other block does, stores data, and talks to the peripherals |
+
+The specification already divides the base processor into these three groups of modules, so each member could write and test her modules in parallel against the frozen port lists. The additional part follows the same lines (Table 1.1): the timer is a counter that reads like part of the fetch-side counters, so A built it; the watchdog is a counter with a protected register, so B built it; and because C owns the `io_bus` and the top level, C owns the decoding of the new ports and the watchdog-reset wiring.
+
+### 1.2 Delegation of responsibilities
 
 **Table 1.1 — Who owns what.** *How to read it:* one row per member. Column 2 is the set of frozen specification modules the member owns and is examined on (spec §4.2). Column 3 is the member's part of the additional work. Column 4 is verification and documents.
 
@@ -79,7 +98,34 @@ Every row says where the evidence comes from. **Reported** = a result recorded b
 
 > The A/B/C module split follows the course specification. The split of the additional part follows the same lines (C owns `io_bus`, so C owns the port decode and the top-level wiring). **Confirm each row against `git log --author` before submission**; the repository archive we hold contains no Git history, so authorship is stated from the ownership agreement, not from commits.
 
-**Working agreement** (`CONTRIBUTING.md`):
+
+**Figure 1.2 — Team delegation infographic.** *How to read it:* the three columns are the three members, left to right: A (blue), B (green), C (purple). In each column, **Core Modules** are the specification modules the member owns, **Additional Work** is her share of the timer and watchdog, and **Verification / Docs** lists her testbenches, sample programs and documents. The bottom strip shows the system overview (CPU → I/O bus → timer at `0x30–0x32` and watchdog at `0x50–0x55`) and the headline results.
+
+![Team delegation: A fetch path, B datapath, C control and I/O](doc/img/team-delegation.png)
+
+> Example: follow column B. Aliza writes `register_file`, `alu` and `flags_reg`, then the watchdog (`watchdog_timer.v`), and verifies them with `tb_register_file`, `tb_alu_example`, `tb_flags_reg` and the samples `sample04`, `sample05` and `sample08`.
+
+> **Reading note on the "8 Programs Conformance" tile.** It means that eight conformance programs were run. It does **not** mean that all eight match the golden model: four match, and four differ only at peripheral reads that the supplied golden simulator does not model (Section 14). The headline numbers in the strip (11/11 unit tests, CPI 1.0001) are the same as in the status table at the top of this report.
+
+### 1.3 How the three parts connect (hand-offs between members)
+
+The three members' modules meet at a small number of signals. Agreeing these early (milestone M1) is what let the work run in parallel.
+
+| From → to | What crosses the boundary | Why it matters |
+|---|---|---|
+| A → B | register numbers `rs1`, `rs2`, `rd`, the 8-bit immediate, the opcode | B's register file is addressed with A's decoded fields; B's ALU is told what to do by the opcode |
+| A → C | opcode, branch condition, 9-bit branch target, port number | C's control unit and `io_bus` act on the decoded fields |
+| B → C | flags Z, N, C, V; register read data (address for `LD`/`ST`, data for `ST`/`OUT`) | the branch decision needs B's flags; memory and ports need B's register values |
+| B → C | ALU result and next flags | written back to the register file and flags register |
+| C → A | "load the program counter with this target" | a taken branch or jump changes where A's fetch path goes next |
+| C → B | data read from data memory (`LD`) or from a port (`IN`) | becomes the value B writes into a register |
+| C ↔ timer, watchdog | `io_rd`, `io_wr`, port, write data, read data, `io_ready` | the only path to our additional peripherals (Section 6.1) |
+
+> These are the interfaces at the level of the specification's module list. In the integrated core `dsd8_cpu` they are internal wires of one clocked block, because the seven standalone modules are not instantiated there (limitation L1).
+
+### 1.4 Working agreement
+
+Rules from `CONTRIBUTING.md`:
 
 - One branch per module or feature, then a pull request into `main`.
 - A pull request touching a member's module needs that member's approval (CODEOWNERS).
@@ -124,15 +170,17 @@ M6 demo, report, oral defence                        :m6, 3024000, 1w
 | M1 | team, ownership, control-signal table, repository with CI | `CONTRIBUTING.md`, templates in `doc/` |
 | M2 | `alu`, `register_file`, `instr_decoder` with self-checking testbenches | `tb_alu_example.v`, `tb_register_file.v`, `tb_instr_decoder.v` |
 | M3 | core integrated, trace in the correct format | `dsd8_cpu.v`, harness `tb_dsd8.v` |
-| M4 | instruction groups passing, bug log populated | [Section 11](#11-reported-bugs-and-how-they-were-resolved) |
-| M5 | conformance passing, verification report, partner review | [Section 13](#13-performance-on-our-testbenches-and-on-others) — official suite and partner review **pending** |
+| M4 | instruction groups passing, bug log populated | [Section 12](#12-reported-bugs-and-how-they-were-resolved) |
+| M5 | conformance passing, verification report, partner review | [Section 14](#14-performance-on-our-testbenches-and-on-others) — official suite and partner review **pending** |
 | M6 | repository, report, demonstration, oral defence | this README, the video, `index.html` |
 
 ---
 
-## 3. Tools used
+## 3. Tools and platforms used
 
-**Figure 3.1 — The tool flow.** *How to read it:* left to right; each box names a tool and what it produces.
+### 3.1 The tool flow
+
+**Figure 3.1 — The tool flow.** *How to read it:* left to right; each box names a tool and what it produces. The bottom row is the synthesis branch added in Section 9.
 
 ```mermaid
 flowchart LR
@@ -148,7 +196,12 @@ flowchart LR
     F --> J[GTKWave<br/>waveforms]
     A --> K[Verilator<br/>lint]
     A --> L[Git + GitHub<br/>PR, CODEOWNERS, CI]
+    A --> M[Yosys<br/>RTL synthesis]
+    M --> N[netlist .v, stat tables,<br/>schematic .svg]
+    N --> O[Icarus<br/>post-synthesis simulation]
 ```
+
+### 3.2 What we used
 
 | Tool | Used for | Why |
 |---|---|---|
@@ -156,10 +209,33 @@ flowchart LR
 | **Icarus Verilog 12** (`iverilog`, `vvp`) | compiling and simulating every testbench and the conformance harness | free, scriptable from Python, identical locally and in CI |
 | **GTKWave** | viewing VCD waveforms; layouts `cpu_waveform.gtkw`, `fibonacci_waveform.gtkw` | opens Icarus dumps directly |
 | **Verilator** (`--lint-only -Wall`) | static checks via `scripts/lint.sh` | finds width, unused-signal and latch problems simulation misses |
-| **Python 3** | `tools/dsd8asm.py`, `tools/dsd8sim.py`, `scripts/run_unit_tests.py`, `scripts/run_conformance.py` | the supplied tools are Python |
-| **Make** | `make lint`, `make test`, `make conformance`, `make all` | one command per check |
+| **Yosys** (+ Graphviz) | RTL synthesis, cell statistics, schematics of the design and of the timer (Section 9) | free, open source, driven by the same kind of command-line script as every other tool; needs no licence and no multi-gigabyte installation |
+| **Python 3** | `tools/dsd8asm.py`, `tools/dsd8sim.py`, `scripts/run_unit_tests.py`, `scripts/run_conformance.py`, `scripts/yosys_summary.py`, `scripts/list_ports.py` | the supplied tools are Python; our own scripts follow suit |
+| **Make** | `make lint`, `make test`, `make conformance`, `make synth`, `make all` | one command per check |
 | **Git + GitHub** | version control, pull requests, CODEOWNERS, pre-push hook, CI | course workflow |
-| **ModelSim, EDA Playground** | **not used** | Icarus runs offline, is scriptable and runs unchanged in CI; this mattered more to us than a graphical or browser tool |
+| **ModelSim, Vivado, EDA Playground** | **not used** | Icarus runs offline, is scriptable and runs unchanged in CI; this mattered more to us than a graphical or browser tool (Section 3.4) |
+
+### 3.3 The platform
+
+All tools are command-line programs, so the same commands run on a Windows laptop (tools on `PATH`, or inside WSL; `view_waveform.bat` is provided for Windows), on Linux, and on the CI runner. **Nothing in the flow depends on a licence server, a vendor installer or an internet connection once the tools are installed.** The only graphical program is GTKWave, and it is used only to look at results, never to produce them.
+
+### 3.4 Other options available, and why we preferred ours
+
+There is a mature alternative for almost every step. We chose against three criteria: **(1) cost and licence** (every member must be able to install it on her own machine), **(2) scriptability** (the same command must run locally and in CI, so a result never depends on who clicked what), and **(3) fit with the course flow** (the supplied harness, assembler and golden model are Verilog and Python).
+
+| Step | Options available | What we chose | Why, and what we gave up |
+|---|---|---|---|
+| **Hardware description language** | Verilog; SystemVerilog; VHDL; generators such as Chisel, Amaranth or SpinalHDL | **Verilog** | the specification, the frozen module names and the supplied harness `tb_dsd8.v` are Verilog. SystemVerilog would add interfaces and assertions but Icarus supports only part of it |
+| **Simulator** | Icarus Verilog; Verilator; ModelSim / Questa; Vivado xsim; Synopsys VCS and Cadence Xcelium; browser-based EDA Playground | **Icarus Verilog** | free, small, runs the supplied testbenches unmodified, scriptable. Gave up: no code or functional coverage, limited SystemVerilog, slower than Verilator on large runs. ModelSim's free editions and Vivado xsim need large vendor installations; VCS and Xcelium are commercial; EDA Playground needs a browser and cannot be driven by `make` |
+| **Waveform viewer** | GTKWave; Surfer; the viewer inside ModelSim or Vivado | **GTKWave** | opens Icarus `.vcd` files directly and keeps a saved layout (`.gtkw`) in the repository |
+| **Lint / static check** | Verilator `--lint-only`; Verible; commercial linters | **Verilator** | strict width, unused-signal and latch warnings, one command, runs in CI |
+| **Synthesis** | Yosys; Vivado (Xilinx); Quartus Prime (Intel); Synopsys Design Compiler or Cadence Genus | **Yosys** | open source and scriptable, shows the word-level structure (adders, multiplexers, registers) and a readable gate netlist. Gave up: Yosys alone gives **no vendor-accurate timing and no place-and-route**. A vendor tool is the right next step for a clock-frequency figure on a real board (Basys 3 uses an Artix-7); we make **no frequency claim** (Section 17, L15). The commercial tools are not available to students |
+| **Test automation** | Python + Make; Tcl scripts; cocotb; VUnit; FuseSoC | **Python + Make** | the supplied tools are Python, `make` is on every platform, and a Python runner can diff traces. cocotb or VUnit would give richer test structure at the cost of a new framework to learn |
+| **Editor** | VS Code; vendor IDEs (Vivado, Quartus); Vim or Emacs | **VS Code** | one editor for Verilog, Python, assembly and Markdown, with Git built in |
+| **Version control and CI** | Git with GitHub; GitLab; shared folders and zip files | **Git + GitHub + Actions** | pull requests with CODEOWNERS approval enforced the ownership split of Section 1; the pre-push hook and CI run `make lint && make test` |
+| **Target hardware** | simulation only; FPGA board such as the Basys 3; ASIC flow | **simulation only** | the specification asks for simulation. FPGA timing, area and board bring-up were **not run** (Section 17, L15) |
+
+**What we would change with more time.** Add Verilator as a second simulator (speed, and a way to catch Icarus-specific behaviour), add coverage collection to close requirement R25, and run the Vivado flow for a real clock-frequency and resource figure.
 
 ---
 
@@ -256,7 +332,7 @@ The specification's numbered requirements, with our honest status. *Met* means t
 | R14 | Register reads combinational; same-cycle read returns old value | `register_file` | Met (`tb_register_file`) |
 | R15 | One 9-bit adder for ADD/SUB; C = no borrow | `alu.v` (`sub9`), core uses 9-bit sum | Met |
 | R17–R18 | Branch from cond and flags; ST data from `rd` | `case (cond)`, `regs[rd]` for ST | Met |
-| R20–R21 | Unmapped ports read 0x00, writes discarded, no port stalls forever | `io_bus` default for ports below 0x40 | **Partial** — see Section 16 item L6 |
+| R20–R21 | Unmapped ports read 0x00, writes discarded, no port stalls forever | `io_bus` default for ports below 0x40 | **Partial** — see Section 17 item L6 |
 | R23 | Unused trace fields forced to zero | trace registers cleared each instruction | Met |
 | R24 | Unit test per module; random ALU test ≥ 10 000 pairs, all 8 ops | 11 unit testbenches; random loop in `tb_alu_example.v` | Met for the random loop; per-module test for `control_unit` does not cover the integrated core |
 | R25 | Corner operands 0x00, 0x01, 0x7F, 0x80, 0xFF as both operands, **reported as coverage** | corners are driven (against constant 0x01, ADD and SUB only); **no coverage counters are printed** | **Partial** |
@@ -320,13 +396,151 @@ assign leds    = {bus_leds[7] | wd_expired, bus_leds[6:0]};  // LED 7 = software
 | `0x32` | TIMER_HIGH | R | snapshot high byte (**extension**) |
 | `0x50–0x55` | WD_CTRL … WD_COUNT | R/W | watchdog registers (Section 8) |
 
+
+### 6.1 Sub-modules and the scope of their I/O ports
+
+This section explains, for every module, **what goes in, what comes out, and how far each signal reaches**. "Scope" means the part of the design in which a signal exists and may be used.
+
+> **Verification note.** Signal names below are the ones used elsewhere in this report and in the timing figures (`imem_addr`, `imem_data`, `io_rd`, `io_wr`, `io_ready`, `retire`, `halted` and so on). Where the exact frozen identifier is not quoted anywhere in the report, the port is described by its **function**. Run `python3 scripts/list_ports.py` to print every module's exact port list, direction and width from the RTL, and correct any difference before submission.
+
+**Table 6.1 — The six scopes in which a signal can live.**
+
+| Scope | Signals | Reaches | Rule |
+|---|---|---|---|
+| **Global** | `clk`, `rst_n` | every clocked module | one clock; every state change is on its rising edge; reset is **synchronous and active low** (R7) |
+| **CPU-only reset** | `cpu_rst_n = rst_n & ~wd_reset_req` | `dsd8_cpu` only | the watchdog can restart the CPU but never the bus or the peripherals |
+| **Instruction side** | `imem_addr[8:0]`, `imem_data[15:0]` | `dsd8_cpu` ↔ `instr_memory` | read-only, combinational read; the instruction path never touches data memory (Harvard) |
+| **Inside the core** | decoded fields, operands `a` and `b`, ALU result, flags, data-memory address and data | `dsd8_cpu` (and the standalone modules in unit tests) | never leaves the CPU |
+| **I/O request bus** | `io_rd`, `io_wr`, `io_port[7:0]`, `io_wdata[7:0]` → `io_rdata[7:0]`, `io_ready` | `dsd8_cpu` → `io_bus` → peripherals | the **only** path to anything outside the CPU; 8-bit port address, 8-bit data |
+| **Observation** | `retire`, retired `pc`, `ir`, register-write and memory-write fields, flags; `halted` | `dsd8_cpu` → testbench harness (and `halted` to the board) | observation only; has no effect on execution |
+| **Board pins** | switches, buttons, LEDs, seven-segment value and enables | `dsd8_top` ↔ board, through `io_bus` ports `0x00–0x11` | only the top level touches the pins |
+
+**Table 6.2 — Sub-modules and their ports.** *How to read it:* one row per module. "Combinational" means the outputs follow the inputs within the same clock period; "clocked" means the module changes state on the rising edge.
+
+| Module | Inputs | Outputs | Timing | Scope notes |
+|---|---|---|---|---|
+| `dsd8_top` | `clk`, `rst_n`, switches, buttons | LEDs, seven-segment value and enables, `halted` | wiring only | board boundary. Builds `cpu_rst_n` from `rst_n` and the watchdog request; ORs the watchdog alarm into LED 7 |
+| `dsd8_cpu` | `clk`, `rst_n` (the CPU-only reset), `imem_data`, `io_rdata`, `io_ready` | `imem_addr`, `io_rd`, `io_wr`, `io_port`, `io_wdata`, the `retire_*` record, `halted` | clocked; one instruction per edge | the integrated core (L1). `io_rd`/`io_wr` are raised combinationally from the instruction; the core commits only when `io_ready` is high |
+| `instr_memory` | instruction address `[8:0]` | instruction word `[15:0]` | combinational read | 512 × 16 ROM loaded with `$readmemh`; no write port |
+| `prog_counter` | `clk`, `rst_n`, increment / hold, load enable, load address `[8:0]` | `pc[8:0]` | clocked | reset to 0; default PC + 1; branch load overrides |
+| `instr_decoder` | instruction word `[15:0]` | opcode, `rd`/cond, `rs1`, `rs2`, `imm8`, `addr9`, port, direction bit | combinational | pure bit-slicing; no state |
+| `register_file` | `clk`, `rst_n`, two read addresses, write address, write data, write enable | two read data values `[7:0]` | reads combinational, write clocked | 8 × 8; a same-cycle read returns the **old** value (R14) |
+| `alu` | operands `a`, `b` `[7:0]`, operation select | result `[7:0]`, flags Z N C V | combinational | one 9-bit adder shared by ADD and SUB; C = no borrow after SUB/CMP |
+| `flags_reg` | `clk`, `rst_n`, new flags, write enable | stored flags Z N C V | clocked | only the eight flag-writing instructions enable it |
+| `data_memory` | `clk`, address `[7:0]`, write data `[7:0]`, write enable | read data `[7:0]` | combinational read, clocked write | 256 × 8; separate from the I/O space; cleared by an `initial` block (L3) |
+| `control_unit` | opcode, condition, flags | control signals and branch decision | **standalone only** | not part of the executed datapath (L1, L8) |
+| `io_bus` | CPU request (`io_rd`, `io_wr`, `io_port`, `io_wdata`); switches, buttons; read data and ready from timer, watchdog and the reference peripherals | `io_rdata`, `io_ready`; LED and seven-segment registers; requests forwarded to each peripheral; `periph_*` for the reference models | port decode combinational, LED/7-seg registers clocked | the single point where port numbers are decoded; sees `rst_n`, not `cpu_rst_n` |
+| `timer` | `clk`, `rst_n`, bus request fields | `rdata`, `ready` (always 1), `overflow` pulse | counter clocked; read data combinational | answers only ports `0x30–0x32`; the **read of `0x30` has a side effect** (it saves the high byte) |
+| `watchdog_timer` | `clk`, `rst_n`, bus request fields | `rdata`, `ready`, `expired`, `reset_req` | clocked | answers only `0x50–0x55`; `expired` and `reset_req` leave through `dsd8_top`, never through the bus |
+
+**Table 6.3 — Scope of the I/O port address space.** *How to read it:* the CPU has a **separate 256-port space**, reached only with `IN` and `OUT`. It is not part of data memory. Each row is one port or range.
+
+| Port(s) | Direction | Owner | Side effect of an access | Notes |
+|---|---|---|---|---|
+| `0x00` | read | `io_bus` | none | switches |
+| `0x01` | read | `io_bus` | none | buttons in bits 4:0 |
+| `0x02` | write | `io_bus` | LED register updated | LED 7 is also driven by the watchdog alarm |
+| `0x10`, `0x11` | write | `io_bus` | seven-segment value / digit-enable registers updated | |
+| `0x20–0x22`, `0x40` | read/write | reference peripherals | UART and SLOW_ECHO behaviour; `0x40` may hold `io_ready` low for 0–7 cycles | simulation models only; the board top ties them off |
+| `0x30` | read | `timer` | **saves the high byte** into the snapshot register | returns the low byte of the count |
+| `0x31` | write / read | `timer` | write: enable, clear, clear-overflow; read: status | read is an extension of the standard map |
+| `0x32` | read | `timer` | none | returns the saved high byte (extension) |
+| `0x50` | read/write | `watchdog_timer` | write changes enable and reset-on-expiry bits | |
+| `0x51`, `0x52` | read/write | `watchdog_timer` | write sets reload / prescaler (and preloads the counters while the watchdog is disabled) | |
+| `0x53` | write | `watchdog_timer` | **only `0xA5` reloads the counters**; any other value is ignored | the key protects against stray writes |
+| `0x54` | read / write | `watchdog_timer` | read: status; **any write clears the sticky expired flag** | |
+| `0x55` | read | `watchdog_timer` | none | live down-counter value |
+| other ports below `0x40` | read / write | `io_bus` | none | read as `0x00`, writes discarded (R20–R21) |
+| `0x41–0x4F`, `0x56–0xFF` | read / write | routed to the reference model | see limitation L6 | with the supplied harness an access may never complete; confirm with a test |
+
+**Rules that apply to every port.** (1) Every access is 8 bits wide. (2) Software can only reach a peripheral register through `IN` or `OUT`; nothing else in the CPU addresses the port space. (3) An access completes only on an edge where `io_ready = 1`; the timer and watchdog are always ready, so their accesses take exactly one clock (Figure 7.10 shows what a slower peripheral does). (4) Peripheral outputs that are not data (`expired`, `reset_req`, the timer `overflow` pulse) are **not** on the bus; they go to the top level or stay inside the peripheral. (5) The watchdog can reset the CPU only: `io_bus` and the peripherals use the plain `rst_n`.
+
 ---
 
 ## 7. Instruction execution, timing and the retirement trace
 
 In our core an instruction is fetched, executed and committed on **one rising clock edge**. The ROM read is combinational, so the instruction is on `imem_data` before the edge.
 
-**Figure 7.1 — The life of an instruction.**
+### 7.1 How the baseline processor executes instructions, clock by clock
+
+This section explains the **baseline** DSD-8 (the processor without our timer and watchdog) at the level of a single clock period. Everything here is read from the RTL behaviour described in this report and agrees with the timing diagrams in Section 7.2.
+
+**The central idea: one instruction per clock edge.** DSD-8 is a *single-cycle* machine. Instruction memory has no clock: it is a combinational ROM that always shows the word addressed by the program counter. So in one clock period the processor can fetch, decode, read registers, compute, and prepare every result, and then **write all results at the same rising edge**.
+
+#### 7.1.1 What is remembered and what is just wires
+
+| State element (remembers across clocks) | Width | Changed by | Reset value |
+|---|---|---|---|
+| program counter `pc` | 9 | every committed instruction (PC + 1, or a branch target) | 0 |
+| registers `R0–R7` | 8 × 8 | `LDI`, ALU instructions, `LD`, `IN` | 0 |
+| flags `Z N C V` | 4 | ADD, SUB, AND, OR, XOR, SHL, SHR, CMP only | 0 |
+| data memory | 256 × 8 | `ST` | cleared at start-up only (L3) |
+| retire record (`retire_pc`, `ir`, write fields, flags) | ~ 60 bits | captured at every commit edge | 0 |
+| `retire_r`, `halt_pending`, `halted_r` | 1 each | see 7.1.4 | 0 |
+
+Everything else is **combinational** (it has no memory and simply follows its inputs): the ROM read, the instruction decode, the two register-file reads, the ALU, the branch decision, the data-memory read and the `io_rd`/`io_wr` request.
+
+#### 7.1.2 One clock period in three moments
+
+**Figure 7.0 — Inside one clock period.** *How to read it:* time runs left to right between two rising edges. Nothing that is remembered changes in the middle of the period; only the combinational logic settles.
+
+```text
+        edge n                                              edge n+1
+          |                                                    |
+          v                                                    v
+  clk  ___/‾‾‾‾‾‾‾‾‾‾‾‾‾\______________________________________/‾‾‾‾
+          |<- 1. new state appears ->|<-- 2. logic settles -->|3. all state
+          |   pc, regs, flags have   | pc -> ROM -> decode -> | is written
+          |   their new values       | regs -> ALU -> next    | at the same
+          |                          | values, branch, I/O    | instant
+```
+
+1. **Just after the edge: the new state appears.** `pc`, the registers, the flags and data memory hold the values written by the previous instruction.
+2. **During the period: the logic settles.** `pc` drives `imem_addr`; the ROM answers with `imem_data`; the instruction is split into fields; the registers named by `rs1` and `rs2` are read; the ALU computes the result and the flags; the branch condition is tested against the *current* flags; the next PC is chosen. The period must be long enough for this whole chain to settle: that chain is the design's long combinational path (Section 15, bottleneck 1).
+3. **At the next rising edge: everything is written together.** The register, flags, data memory, PC, and the retire record all take their new values on the **same** edge. Because all writes are non-blocking, every one of them used the values from step 2, never a half-updated state.
+
+#### 7.1.3 What each instruction does in its one cycle
+
+**Table 7.1 — Behaviour of every instruction class in its clock period.** *How to read it:* the middle column is what the logic computes during the period; the right-hand columns say what is written at the ending edge. "PC + 1" is the default next PC.
+
+| Instruction | During the period (combinational) | Written at the ending edge | Flags | Next PC |
+|---|---|---|---|---|
+| `NOP` | nothing is selected | nothing | unchanged | PC + 1 |
+| `LDI rd, imm8` | immediate taken from instruction bits 7:0 | `R[rd] ← imm8` | unchanged | PC + 1 |
+| `ADD`, `SUB`, `AND`, `OR`, `XOR` | `a = R[rs1]`, `b = R[rs2]`; ALU computes result and flags | `R[rd] ← result` | **written** | PC + 1 |
+| `SHL`, `SHR` | `a = R[rs1]` shifted one place; carry gets the bit shifted out | `R[rd] ← result` | **written** | PC + 1 |
+| `CMP rs1, rs2` | ALU computes `rs1 − rs2` | **no register written** | **written** | PC + 1 |
+| `LD rd, [rs1]` | `R[rs1]` is the address; data memory read is combinational | `R[rd] ← DMEM[address]` | unchanged | PC + 1 |
+| `ST [rs1], rd` | address from `R[rs1]`, **data from `R[rd]`** | `DMEM[address] ← R[rd]` | unchanged | PC + 1 |
+| `JMP addr9` | target taken from bits 8:0 | nothing else | unchanged | **addr9** |
+| `Bcc addr9`, condition true | condition tested against the current flags | nothing else | unchanged | **addr9** |
+| `Bcc addr9`, condition false | same test, result false | nothing else | unchanged | PC + 1 |
+| `IN rd, port` | `io_rd` raised, port driven | if `io_ready = 1`: `R[rd] ← io_rdata`; otherwise nothing | unchanged | PC + 1 if ready, else **hold** |
+| `OUT port, rs` | `io_wr` raised, port and data (`R[rd]` field) driven | if `io_ready = 1`: the peripheral takes the write | unchanged | PC + 1 if ready, else **hold** |
+| `HLT` | decoded as halt | `halt_pending` set; retire record captured | unchanged | see 7.1.4 |
+
+**A worked clock-level example: `ADD R3, R1, R2` with R1 = 0x7F, R2 = 0x01** (hex `4650`, third instruction of Figure 7.6).
+
+| Moment | What happens |
+|---|---|
+| Just after the edge | `pc = 002`; the ROM already shows `4650`; `R1 = 7F`, `R2 = 01`, flags `0000` |
+| During the period | decode: opcode 4 (ADD), `rd = 3`, `rs1 = 1`, `rs2 = 2`. Register file reads `a = 7F`, `b = 01`. ALU: `7F + 01 = 80`; Z = 0, N = 1 (bit 7 set), C = 0 (no carry out), V = 1 (two positives gave a negative). Next PC = 003 |
+| At the ending edge | `R3 ← 80`, flags `← 0101`, `pc ← 003`, retire record captured |
+| Next period | `pc = 003`; the retire line for the ADD is visible (`retire = 1`) while the next instruction (`HLT`) executes |
+
+#### 7.1.4 Reset, stalls, retirement and halt
+
+- **Reset.** While `rst_n` is low, every rising edge forces `pc`, the registers and the flags to 0. The ROM still shows word 0 on `imem_data`, but nothing is committed and nothing retires. The **first edge with `rst_n` high** commits the instruction at address 0, so that cycle is "cycle 1" in all the figures. (Data memory is not cleared by reset; limitation L3.)
+- **Stall on `IN` / `OUT`.** If `io_ready = 0` at the edge, the processor does **nothing at all**: `pc`, registers and flags keep their values, the request stays raised, and no retire line is produced. The next period repeats the same instruction. The instruction commits at the first edge where `io_ready = 1`. Each stall costs exactly one extra clock (Figure 7.10).
+- **Retirement.** The record of an instruction (its PC, its word, what it wrote, and the flags afterwards) is captured at its commit edge and shown with `retire = 1` during the **following** period. This is why the retire row in the figures is always one column to the right of the commit.
+- **Halt.** `HLT` commits like any instruction and also sets `halt_pending`. In the next period `halt_pending` is high and nothing more retires; at the edge after that, `halted` rises and stays high. `HLT` therefore costs one extra period, which is why **cycles = retired instructions + 1** for every program (Section 15). The PC steps one address past the `HLT` (limitation L4).
+
+#### 7.1.5 Counting cycles: a complete example
+
+For the four-instruction program of Figure 7.6 (`LDI`, `LDI`, `ADD`, `HLT`): cycles 1, 2, 3 and 4 commit one instruction each; cycle 5 is the `halt_pending` period; `halted` is high from cycle 6. Four instructions retire in **five** active cycles, a CPI of 1.25 for this tiny program. For long programs the single extra cycle disappears into the total (CPI 1.0001 over our eight programs).
+
+**Figure 7.1 — The life of an instruction (summary).**
+
 
 | Stage | What happens | Where |
 |---|---|---|
@@ -377,9 +591,108 @@ These are the first lines of the golden trace for `sample01_multiply` (produced 
 | 1 | commit: for `IN`, `R[rd] ← io_rdata`; PC ← PC + 1; `retire` follows |
 | 0 | **stall**: PC, registers, flags unchanged; request and data held; no `retire` |
 
-The timer and watchdog always answer `io_ready = 1`, so their `IN` / `OUT` take one clock. SLOW_ECHO (port `0x40`) holds the CPU for 0–7 extra cycles. Timing drawings are in `docs/timing/` (`cpu.svg`, `io.svg`, `snapshot.svg`, `rollover.svg`, `prescaler.svg`, `watchdog.svg`); they are conceptual drawings, not simulator captures.
+The timer and watchdog always answer `io_ready = 1`, so their `IN` / `OUT` take one clock. SLOW_ECHO (port `0x40`) holds the CPU for 0–7 extra cycles. Timing drawings are in `docs/timing/` (`cpu.svg`, `io.svg`, `snapshot.svg`, `rollover.svg`, `prescaler.svg`, `watchdog.svg`); they are conceptual drawings, not simulator captures. The clock-level diagrams of Sections 7.2 and 8.3 (`docs/timing/fig7_*.svg`, `fig8_*.svg`) are likewise model-derived.
 
 **Figure 7.5 — `HLT`.** Cycle n: HLT commits, the trace line is written, `halt_pending` is set. Cycle n+1: `halted` asserts and no further instruction retires. **This is why every program takes `retired + 1` cycles.**
+
+### 7.2 Timing diagrams of the base instruction set
+
+Five clock-level diagrams follow. Between them they cover every kind of behaviour the base processor has: straight-line execution with a flag-setting ALU instruction (Figure 7.6), a taken branch (7.7), a branch that falls through (7.8), a memory write followed by a read (7.9), and a stall on the I/O handshake (7.10).
+
+**How to read every diagram in this section.**
+
+- Each **column is one clock period**. The label at the top (`cycle 1`, `cycle 2`, …) names the period.
+- **Every change of state happens on the rising edge that ends a column.** What you see inside a column is what the logic sees during that period.
+- The row `commits at end of cycle` says what is written at that column's ending edge.
+- The `retire` row and the `retire_pc / write` row are **one column later** than the commit, because the retire record is registered (Section 7.1.4).
+- `imem_data (ir)` is the instruction word the ROM is showing for the current `pc`.
+- **These are model-derived diagrams** (golden-simulator results plus the RTL timing rules), **not GTKWave captures.** Replacing them with captures from `cpu_waveform.vcd` is listed as an improvement.
+
+#### Figure 7.6 — Reset, `LDI`, `LDI`, `ADD`, `HLT`
+
+![Clock-level view of reset, LDI, LDI, ADD, HLT](docs/timing/fig7_6_ldi_add_hlt.svg)
+
+| Cycle | `pc` | Instruction (`ir`) | What the logic does | Written at the ending edge |
+|---|---|---|---|---|
+| reset | 000 | — (`127F` on the ROM) | `rst_n` low | `pc`, registers, flags held at 0; nothing retires |
+| 1 | 000 | `LDI R1,0x7F` (`127F`) | result = immediate `7F` | `R1 ← 7F` |
+| 2 | 001 | `LDI R2,0x01` (`1401`) | result = `01` | `R2 ← 01`; retire shows `000 R1=7F` |
+| 3 | 002 | `ADD R3,R1,R2` (`4650`) | `a = 7F`, `b = 01`, sum `80` | `R3 ← 80`, flags `← 0101`; retire shows `001 R2=01` |
+| 4 | 003 | `HLT` (`F000`) | decoded as halt | `halt_pending` set; retire shows `002 R3=80` |
+| 5 | 004 | — | `halt_pending` high | `halted` will rise; retire shows `003 no write` |
+| 6 | 004 | — | `halted` high | nothing further retires |
+
+*What to notice.* (1) `LDI` does not use the ALU inputs, so rows `a` and `b` stay empty in cycles 1 and 2. (2) Flags stay `0000` through the two `LDI`s and change only at the end of cycle 3: **`LDI` and `HLT` never touch the flags.** (3) `0101` is Z = 0, N = 1, C = 0, V = 1: `7F + 01 = 80` is a **signed overflow** (two positive numbers gave a negative one) but there is no carry out of bit 7. (4) Four instructions occupy five active cycles; `retire` is high in cycles 2 to 5.
+
+#### Figure 7.7 — `CMP` then `BEQ`, taken
+
+![CMP then BEQ taken](docs/timing/fig7_7_cmp_beq_taken.svg)
+
+Program: `LDI R1,5` (`1205`); `LDI R2,5` (`1405`); `CMP R1,R2` (`B050`); `BEQ 0x005` (`D005`); at address 004 `LDI R3,0xEE` (never executed); at 005 `HLT`.
+
+| Cycle | `pc` | Instruction | What the logic does | Written at the ending edge |
+|---|---|---|---|---|
+| 1 | 000 | `LDI R1,0x05` | | `R1 ← 05` |
+| 2 | 001 | `LDI R2,0x05` | | `R2 ← 05` |
+| 3 | 002 | `CMP R1,R2` | `a = 05`, `b = 05`; ALU computes `05 − 05 = 00` | **no register**; flags `← 1010` (Z = 1, N = 0, C = 1, V = 0) |
+| 4 | 003 | `BEQ 0x005` | Z = 1, so the condition is true | `pc ← 005` (the target); flags unchanged |
+| 5 | **005** | `HLT` | | `halt_pending` set |
+| 6, 7 | 006 | — | | `halted` rises in cycle 7 |
+
+*What to notice.* The `pc` row jumps from `003` to `005`: the instruction at address 004 is never fetched into execution, because the branch decision made in cycle 4 chose the target as the next PC. `CMP` wrote no register (its `retire` entry says `no write`) but did write the flags; `BEQ` read the flags and left them alone. Five instructions retire in six active cycles.
+
+#### Figure 7.8 — `CMP` then `BEQ`, not taken
+
+![CMP then BEQ not taken](docs/timing/fig7_8_cmp_beq_not_taken.svg)
+
+Same program shape with `R2 = 6`: `LDI R1,5`; `LDI R2,6` (`1406`); `CMP R1,R2`; `BEQ 0x005`; `LDI R3,0xEE` (`16EE`) at 004; `HLT` at 005.
+
+| Cycle | `pc` | Instruction | What the logic does | Written at the ending edge |
+|---|---|---|---|---|
+| 1–2 | 000, 001 | `LDI R1,5`; `LDI R2,6` | | `R1 ← 05`; `R2 ← 06` |
+| 3 | 002 | `CMP R1,R2` | `05 − 06 = FF` with a borrow | flags `← 0100` (Z = 0, N = 1, C = 0, V = 0) |
+| 4 | 003 | `BEQ 0x005` | Z = 0, condition **false** | `pc ← 004` (PC + 1) |
+| 5 | 004 | `LDI R3,0xEE` | the instruction after the branch **does** run | `R3 ← EE` |
+| 6 | 005 | `HLT` | | `halt_pending` set |
+| 7, 8 | 006 | — | | `halted` rises in cycle 8 |
+
+*What to notice.* **C = 0 after `CMP`** means a borrow occurred, i.e. 5 < 6 as unsigned numbers (Section 4: after SUB or CMP, C = 1 means *no* borrow). Compare with Figure 7.7: the only difference between the two programs is one immediate value, and the `pc` row shows the whole consequence, a skip in 7.7 and a fall-through here. Six instructions retire in seven active cycles.
+
+#### Figure 7.9 — `ST` then `LD` of the same address
+
+![ST then LD of the same address](docs/timing/fig7_9_store_then_load.svg)
+
+Program: `LDI R1,0x20` (`1220`); `LDI R2,0xA5` (`14A5`); `ST [R1],R2` (`3440`); `LD R3,[R1]` (`2640`); `HLT`.
+
+| Cycle | `pc` | Instruction | What the logic does | Written at the ending edge |
+|---|---|---|---|---|
+| 1 | 000 | `LDI R1,0x20` | | `R1 ← 20` |
+| 2 | 001 | `LDI R2,0xA5` | | `R2 ← A5` |
+| 3 | 002 | `ST [R1],R2` | **address** `20` from `R1` (field `rs1`); **data** `A5` from `R2` (field `rd`) | `DMEM[20] ← A5`; no register; flags unchanged |
+| 4 | 003 | `LD R3,[R1]` | address `20`; data memory shows `A5` **already, during this period** | `R3 ← A5` |
+| 5 | 004 | `HLT` | | `halt_pending` set |
+
+*What to notice.* (1) `ST` is the one instruction whose data comes from the `rd` field instead of a destination: this is the most common decoding mistake in a DSD-8. (2) The row `DMEM[20]` shows `00` until the end of cycle 3 and `A5` from cycle 4. The store was written at the edge ending cycle 3, and the very next instruction reads it back combinationally, so **a load immediately after a store sees the new value** with no wait. (3) The flags row never changes: neither `ST` nor `LD` writes flags.
+
+#### Figure 7.10 — `OUT` and `IN` with `io_ready` low (the processor waits)
+
+![OUT and IN to SLOW_ECHO with io_ready low](docs/timing/fig7_10_io_stall.svg)
+
+Program: `LDI R1,0x5A` (`125A`); `OUT 0x40,R1` (`E340`); `IN R2,0x40` (`E440`); `HLT`. Port `0x40` is the SLOW_ECHO model, which holds `io_ready` low for a few cycles. The stall lengths drawn (two cycles, then one) are **illustrative**; the real model uses 0 to 7.
+
+| Cycle | `pc` | Instruction | `io_ready` | What the processor does |
+|---|---|---|---|---|
+| 1 | 000 | `LDI R1,0x5A` | high | commits normally: `R1 ← 5A` |
+| 2 | 001 | `OUT 0x40,R1` | **low** | `io_wr` raised with data `5A`; **stall**: nothing changes, nothing retires |
+| 3 | 001 | `OUT 0x40,R1` | **low** | second stall cycle, same request held |
+| 4 | 001 | `OUT 0x40,R1` | high | the write is accepted; `pc ← 002` |
+| 5 | 002 | `IN R2,0x40` | **low** | `io_rd` raised; **stall** (one cycle) |
+| 6 | 002 | `IN R2,0x40` | high | the port data `5A` is accepted: `R2 ← 5A`; `pc ← 003` |
+| 7 | 003 | `HLT` | high | commits; `halt_pending` set |
+| 8 | 004 | — | | `halt_pending` high |
+| 9 | 004 | — | | `halted` high |
+
+*What to notice.* While `io_ready` is low the `pc` row does not move, the request signals stay raised, and the flags row is flat: **the processor freezes completely until the peripheral answers.** Retirement shows it too: there is no `retire` pulse during the stall periods; the `OUT` retires in cycle 5 and the `IN` in cycle 7, one period after each finally committed. Four instructions with three stall cycles take eight active cycles: 4 + 3 stalls + 1 for `HLT`. The timer and the watchdog never stall, since they always answer ready.
 
 ### Retirement trace format
 
@@ -456,7 +769,7 @@ IN  R5, 0x32     ; the saved high byte -> (R5:R4) is a consistent value
 | `sample05_watchdog_hang` | 2 | 1 | 3 × 2 = **6 cycles** |
 | Maximum | 255 | 255 | 65 536 cycles = **655.36 µs at 100 MHz** |
 
-> A 10 ms timeout is **not reachable** with 8-bit registers at 100 MHz. See improvements in Section 14.
+> A 10 ms timeout is **not reachable** with 8-bit registers at 100 MHz. See improvements in Section 15.
 
 **Normal operation, step by step.**
 
@@ -477,9 +790,274 @@ IN  R5, 0x32     ; the saved high byte -> (R5:R4) is a consistent value
 
 **Demo page.** Open `index.html` for an interactive cycle stepper and watchdog/timer simulators. These are educational behavioural models, **not** HDL simulation results.
 
+### 8.3 Timing diagrams: operation of the timer and the watchdog
+
+The base-instruction diagrams of Section 7.2 showed *the processor*. The five diagrams below show *our peripherals* in the same style: one column per clock period (`t0`, `t1`, …), state changes on the rising edge that ends a column. The row `CPU bus request` shows which `IN` or `OUT` reaches the peripheral in that period. Like the earlier ones, these are **model-derived diagrams, not simulator captures**; the values are chosen to make each behaviour visible (for example a count that starts at `FFFD` instead of waiting 65 533 clocks).
+
+#### Figure 8.2 — Timer: clear and enable, count, coherent two-byte read
+
+![Timer start, count and read](docs/timing/fig8_2_timer_start_count_read.svg)
+
+| Period | Bus request | `timer_count` | What happens |
+|---|---|---|---|
+| t0 | — | `1234` | an arbitrary earlier value; the timer is disabled, so it is not counting |
+| t1 | `OUT 0x31 = 03` | `1234` | control write: bit 0 (enable) and bit 1 (clear). **The write wins over counting** |
+| t2 | — | `0000` | the count was cleared and `timer_enable` went high at the end of t1 |
+| t3, t4 | — | `0001`, `0002` | one increment per clock |
+| t5 | `IN 0x30` | `0003` | returns the low byte `03` **and, on the same edge, saves the high byte `00`** into `hi_shadow` |
+| t6 | `IN 0x32` | `0004` | returns the saved `00`: the pair (`00`, `03`) = `0003` is a value the counter really held |
+| t7 | — | `0005` | still counting |
+
+*What to notice.* The `overflow pulse` and `ovf_sticky` rows stay low (the count is nowhere near `FFFF`). `io_rdata returned` shows the value the CPU receives: `03` then `00`. After the control write the timer counts without any further software action.
+
+#### Figure 8.3 — Why the snapshot matters
+
+![Timer snapshot: low byte at 00FF, high byte one clock later](docs/timing/fig8_3_timer_snapshot.svg)
+
+| Period | Bus request | `timer_count` | What happens |
+|---|---|---|---|
+| t0 | `IN 0x30` | `00FF` | returns `FF`; high byte `00` is saved in `hi_shadow` at this edge |
+| t1 | `IN 0x32` | `0100` | the live count has already moved on, but the read returns the **saved** `00` |
+| t2–t4 | — | `0101`–`0103` | counting continues |
+
+*What to notice.* The software assembles `00:FF` = `00FF`, a value the counter really held. **Without the snapshot**, the second read would return the live high byte `01` and the program would assemble `01FF`, a value the counter *never* held and that is 256 counts wrong. This is the situation the snapshot register (design decision D5, bug #5) exists to prevent: an 8-bit bus cannot read 16 bits at once, and the counter will not wait between two `IN` instructions.
+
+#### Figure 8.4 — Overflow, sticky flag, status read and clear
+
+![Timer overflow, sticky flag and clear](docs/timing/fig8_4_timer_overflow_clear.svg)
+
+| Period | Bus request | `timer_count` | What happens |
+|---|---|---|---|
+| t0–t2 | — | `FFFD`, `FFFE`, `FFFF` | the count approaches the top |
+| t3 | `IN 0x31` | `0000` | the count wrapped at the edge ending t2. The one-clock `overflow pulse` and the sticky flag are visible in t3. The status read returns `03` = {overflow flag, enabled} |
+| t4 | — | `0001` | the pulse is gone; the **sticky flag stays set** |
+| t5 | `OUT 0x31 = 05` | `0002` | enable (bit 0) plus clear-overflow (bit 2). The write wins over counting, so the count **holds** for this clock and the sticky flag clears at the edge |
+| t6, t7 | — | `0002`, `0003` | the count resumes; the flag is low again |
+
+*What to notice.* The flag is *sticky*: software can read it at any time after the wrap and still learn that a wrap happened, which is the point, because polling cannot guarantee catching the one-clock pulse. A full wrap from zero takes 65 536 enabled clocks, 655.36 µs at an assumed 100 MHz. (`sample07_timer_overflow` does exactly this and retires 72 113 instructions.)
+
+#### Figure 8.5 — Watchdog healthy: a valid kick reloads both counters
+
+![Watchdog kicked in time](docs/timing/fig8_5_watchdog_kicked.svg)
+
+Settings: `RELOAD = 3`, `PRESC = 1`, so the timeout is (3 + 1) × (1 + 1) = **8 clocks**.
+
+| Period | Event | `prescaler` | `down_count` |
+|---|---|---|---|
+| t0–t4 | counters were loaded when the watchdog was enabled; the prescaler runs 1, 0, 1, 0 … and each wrap lowers the count | 1/0 alternating | `03`, `03`, `02`, `02`, `01` |
+| t5 | **`OUT 0x53 = A5`** (valid kick) | `00` | `01` |
+| t6 | both counters reloaded by the kick | `01` | `03` |
+| t7–t12 | counting down again | alternating | `03` → `02` → `01` → `00` |
+| t13 | **kick in the very last period** (`down_count = 00`, prescaler `00`) | `00` | `00` |
+| t14 | reloaded; the valid kick **won** over the same-clock timeout | `01` | `03` |
+
+*What to notice.* `expired`, `LED 7`, `reset_req` stay low and `cpu_rst_n` stays high for the whole figure. The kick at t13 is the worst case, one clock from failure, and it still saves the program: a valid kick has priority over a timeout in the same clock. A write of any value other than `A5` would have been ignored and the count would have continued to zero.
+
+#### Figure 8.6 — Watchdog starved: expiry, LED 7, one-cycle reset, restart
+
+![Watchdog starved, expiry and CPU reset](docs/timing/fig8_6_watchdog_starved_reset.svg)
+
+Same settings, `WD_CTRL = 3` (enable and reset-on-expiry), and no kick ever arrives.
+
+| Period | `down_count` | `expired` | `reset_req` | `cpu_rst_n` | CPU `pc` |
+|---|---|---|---|---|---|
+| t0–t7 | `03`, `02`, `01`, `00` (two clocks each) | low | low | high | `000` → `007`, one per clock |
+| t8 | reloaded to `03` | **high (sticky)** | **high for exactly one period** | **low** | `008` |
+| t9 | `03` | high | low | high | **`000`**: the CPU has restarted |
+| t10–t13 | `02`, `02`, `01`, `01` (counting again) | high | low | high | `001` → `004` |
+
+*What to notice.* (1) Expiry is detected at the edge ending t7, eight clocks after the load, and `LED 7` lights with `expired`. (2) `dsd8_top` ANDs the one-cycle `reset_req` into `cpu_rst_n`; because the CPU's reset is synchronous, the program counter returns to `000` at the next edge. (3) **The watchdog is not reset by its own pulse**: it reloads and keeps counting, and `expired` stays set until software writes port `0x54`. If the restarted program also forgets to kick, the sequence repeats after another full timeout. Compare Figures 8.5 and 8.6: the hardware is identical, only the software behaviour differs.
+
 ---
 
-## 9. Process of development
+## 9. RTL synthesis with Yosys
+
+### 9.1 What synthesis adds, and what this section contains
+
+Simulation shows that the design *behaves* correctly. **Synthesis** shows that the Verilog can actually be turned into hardware, and shows *what* hardware: how many registers, adders, multiplexers and memory bits it needs. We used **Yosys**, an open-source synthesis tool, on two targets: the **whole design** (`dsd8_top`) and the **timer** on its own, plus each standalone module separately.
+
+> **Status of the results.** Section 9.2 gives the steps and Section 9.3 the scripts; they use only standard Yosys commands. The **tables of counts in Section 9.6 are filled in from `make synth`**, which also writes `build/synth/summary.md` in the right format. Until those tables are filled in, no cell count, gate count or area figure is claimed in this report, and **no clock-frequency figure is claimed at all**, because Yosys alone does not do timing (Section 3.4).
+
+### 9.2 Steps we perform to obtain the RTL design
+
+**Figure 9.1 — The synthesis flow.** *How to read it:* each box is one Yosys command (or group of commands); the right-hand text says what it produces.
+
+```mermaid
+flowchart TD
+    A[1 read_verilog<br/>Verilog source] --> B[2 hierarchy -check -top<br/>elaborate, pick the top]
+    B --> C[3 proc<br/>always blocks to muxes and flip-flops]
+    C --> D[4 opt<br/>clean up constants and dead logic]
+    D --> E[5 stat, show<br/>RTL view: word-level cells and schematic]
+    E --> F[6 synth<br/>memories, adders, muxes mapped to simple gates]
+    F --> G[7 abc<br/>logic optimised into a small gate library]
+    G --> H[8 stat, check<br/>gate counts, structural checks]
+    H --> I[9 write_verilog<br/>gate-level netlist]
+    I --> J[10 iverilog on the netlist<br/>post-synthesis simulation]
+```
+
+**Step 0 — Install and record the version.** `sudo apt install yosys graphviz` (Linux or WSL; on Windows use the OSS CAD Suite). Run `yosys -V` and write the version next to the results; counts differ between versions.
+
+**Step 1 — Choose what to synthesize.** Only the files in `rtl/`. `tb/` and `sim/peripherals.v` (UART and SLOW_ECHO models) are simulation-only and are **not** read. *Note:* the seven standalone modules are not instantiated by `dsd8_cpu` (L1), so `hierarchy -top dsd8_top` will drop them; they are synthesized separately (Step 9) so that none goes unmeasured.
+
+**Step 2 — Read the source.** `read_verilog -sv rtl/<file>.v`. Yosys parses the Verilog and reports syntax errors and unsupported constructs. A construct meant only for simulation (for example `$display` or delays in `rtl/`) would show up here as a warning.
+
+**Step 3 — Elaborate: `hierarchy -check -top dsd8_top`.** This resolves every instance, applies parameters, discards modules that are not used and stops with an error if an instance names a missing module or port. *ROM image:* `instr_memory` loads its contents with `$readmemh(IMAGE)`. Yosys reads that file **while it processes the Verilog**, so the path must resolve from the directory in which you run Yosys, or the ROM is synthesized without contents. Pass a real hex file (for example the output of `dsd8asm.py`) through the module's parameter, or run from the directory that contains the default file.
+
+**Step 4 — `proc`.** Turns every `always` block into plain hardware: `if`/`case` become multiplexers, and clocked blocks become flip-flops with their reset and enable. **Read the log at this step.** A line `Latch inferred for signal …` means a combinational block does not assign its output on every path; that is a real design bug, not a tool quirk. Verilator's lint (`make lint`) warns about the same thing from another direction.
+
+**Step 5 — `opt`, then `stat` and `show`.** `opt` folds constants and removes logic that drives nothing. `stat` now lists the **word-level cells** (`$add`, `$mux`, `$eq`, `$dff` and so on): this is the "RTL" view of the design, where a 16-bit adder is still one cell. `show -format svg` draws it as a schematic (needs Graphviz). This is the view used to *understand* the design.
+
+**Step 6 — `synth -top dsd8_top`.** Runs Yosys's generic flow: infers memories, turns `$add`/`$eq`/`$mux` into simple gates (`techmap`), and optimises. The hierarchy is kept, so the statistics list each module separately.
+
+**Step 7 — `abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX`.** Hands the combinational logic to the ABC optimiser and restricts it to a small gate library so the counts are easy to compare. (For an FPGA target use `synth_xilinx -family xc7` instead, which counts LUTs, flip-flops and carry chains; see `synth/synth_top_xc7.ys`.)
+
+**Step 8 — `stat` and `check -assert`.** `stat` gives the gate-level counts. `check -assert` fails on combinational loops, wires with two drivers and undriven wires: a structural sanity check that simulation cannot give.
+
+**Step 9 — Write the results.** `write_verilog -noattr` writes the gate-level netlist; `tee -o … stat -json` writes machine-readable statistics; `scripts/yosys_summary.py` turns them into the tables of Section 9.6. `scripts/synth_modules.sh` repeats steps 3 to 8 with each module as its own top.
+
+**Step 10 — Post-synthesis simulation (the equivalence check we can afford).** Compile the **gate netlist** with the same unit testbench and Yosys's own cell models:
+
+```bash
+iverilog -o post.vvp tb/tb_timer.v build/synth/timer_gates.v /usr/share/yosys/simcells.v
+vvp post.vvp          # must print the same PASS as the RTL run
+```
+
+(`/usr/share/yosys/` is Yosys's data directory, printed by `yosys-config --datdir`.) If the netlist passes the testbench that the RTL passed, synthesis did not change the behaviour for the cases tested. This is evidence, not a formal proof.
+
+### 9.3 The scripts
+
+These files are in `synth/` and `scripts/`, and `make synth` runs them (the target is in `Makefile.synth.snippet`). Run everything from the project root.
+
+| File | What it does |
+|---|---|
+| `synth/synth_top.ys` | steps 1–9 for `dsd8_top`, hierarchy kept; also draws the instance tree |
+| `synth/synth_timer.ys` | steps 1–9 for `timer` alone; draws the RTL-level and gate-level schematics |
+| `synth/synth_top_xc7.ys` | optional: the same design mapped to Xilinx 7-series cells |
+| `scripts/synth_modules.sh` | steps 3–8 for each standalone module as its own top |
+| `scripts/yosys_summary.py` | turns the `*.json` statistics into Markdown tables |
+| `scripts/list_ports.py` | prints each module's ports (checks Section 6.1) |
+
+The core of `synth/synth_timer.ys`:
+
+```text
+read_verilog -sv rtl/timer.v
+hierarchy -check -top timer              # step 3
+proc                                     # step 4
+opt                                      # step 5
+tee -q -o build/synth/timer_rtl.json stat -json
+show -format svg -prefix build/synth/timer_rtl -colors 1 -stretch timer
+synth -top timer -flatten                # step 6
+abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX      # step 7
+opt_clean -purge
+tee -o build/synth/timer_gates.txt stat  # step 8
+check -assert
+write_verilog -noattr build/synth/timer_gates.v      # step 9
+```
+
+### 9.4 What the whole-design synthesis should show, and how to read it
+
+The following is a reading guide derived from the structure of the design described in Sections 6 and 7; check each point against your own `stat` output.
+
+| Part of the design | What Yosys should make of it | What to look for |
+|---|---|---|
+| `instr_memory` (512 × 16, **combinational** read) | a read-only memory, which becomes a multiplexer tree of constants in the generic flow (logic, not storage cells) | on an FPGA an *asynchronous* read cannot use a block RAM, so it maps to look-up tables |
+| `data_memory` (256 × 8, combinational read, clocked write) | a memory of 2 048 bits. In the generic flow expect it to be expanded to **2 048 flip-flops plus a read multiplexer**, making it the largest single item in the gate count | mapped onto a target with RAM primitives it becomes distributed RAM instead |
+| `register_file` logic inside `dsd8_cpu` | 8 × 8 = 64 flip-flops, two 8-to-1 read multiplexers of 8 bits, write-enable decoding | 64 flip-flops with enable |
+| ALU logic | one 9-bit adder shared by ADD and SUB, AND/OR/XOR, two shifts, the flag logic, and a result multiplexer | a single adder cell, not two |
+| `pc` | 9 flip-flops, an incrementer, a 2-way multiplexer for the branch target | |
+| retire record | tens of flip-flops that exist only for the testbench; if the top level leaves them unconnected, Yosys removes them | a lower flip-flop count than the sum of the RTL declarations is normal and good |
+| `io_bus` | an 8-bit port comparator per peripheral, a read multiplexer, the LED and seven-segment registers | |
+| `timer`, `watchdog_timer` | see Section 9.5 for the timer; the watchdog adds a down-counter, a prescaler, an 8-bit comparator against the key `A5`, and the sticky flag | |
+| the seven standalone modules | **absent from `dsd8_top`'s numbers** (L1); present only in the per-module table | state this in the report: their cost is *not* part of the board design |
+
+### 9.5 RTL synthesis of the timer in detail
+
+The timer is small enough to follow from the Verilog line to the individual hardware element. This subsection does that.
+
+**Figure 9.2 — The timer as the synthesis flow sees it.** *How to read it:* boxes are the hardware elements `proc` and `synth` create from the source; arrows show data flow. The count register and the incrementer form a loop: the register's output goes through the adder and back to its input.
+
+```mermaid
+flowchart LR
+    BUS[bus request<br/>rd, wr, port, wdata] --> DEC[port decode<br/>8-bit equality compares<br/>0x30, 0x31]
+    DEC --> CTRL[control write<br/>enable, clear, clear-ovf]
+    CTRL --> EN[enable flip-flop]
+    CTRL --> CNT
+    EN --> CNT[16-bit count register<br/>sync reset, enable]
+    CNT --> INC[16-bit incrementer<br/>count + 1]
+    INC --> CNT
+    CNT --> FULL[16-input AND<br/>count == FFFF]
+    FULL --> OVF[sticky overflow flip-flop<br/>and one-clock pulse]
+    DEC --> SNAP[8-bit snapshot register<br/>loads count 15:8 on read of 0x30]
+    CNT --> SNAP
+    CNT --> MUX[read multiplexer<br/>0x30 low byte, 0x31 status, 0x32 snapshot, else 0]
+    EN --> MUX
+    OVF --> MUX
+    SNAP --> MUX
+    MUX --> OUT[rdata]
+```
+
+**Table 9.1 — From a line of the timer RTL to a hardware element.** *How to read it:* left column is the behaviour described in Section 8.1 (and implemented in `rtl/timer.v`); right column is what synthesis builds from it.
+
+| Behaviour in the RTL | Hardware element after `proc` / `synth` |
+|---|---|
+| `timer_count <= timer_count + 1` while enabled | a **16-bit adder** (`$add`) with constant 1 → after `techmap` a chain of half-adders: XOR gates for the sum and AND gates for the carry (on Xilinx 7-series, the dedicated carry chain) |
+| the 16-bit count register | **16 flip-flops**, clocked, with synchronous reset and an enable (`$sdffe`) |
+| control write wins over counting; bit 1 clears the count | a multiplexer in front of the count register: clear → `0000`, control write → hold, otherwise the incremented value |
+| `rd && port == 8'h30`, `wr && port == 8'h31` | two **8-bit equality comparators** against constants (a few AND/NOT gates each) combined with `rd` / `wr` |
+| enable (bit 0) and sticky overflow (bit 1) | **two flip-flops** with write-enable from the control decode |
+| count passes `FFFF → 0000` | a **16-input AND** (`$reduce_and`) of the count bits, setting the sticky flop and the pulse flop |
+| `hi_shadow <= timer_count[15:8]` on a read of `0x30` | **8 flip-flops** with enable; no logic on their data inputs, only the enable decode |
+| `case (port)` for `rdata` | an **8-bit multiplexer** with three inputs and a constant-zero default (`$pmux`) |
+| `ready = 1` | **no cell at all**: a constant 1 on the output port |
+| reset: count 0, disabled, flag clear | the synchronous-reset input of each flip-flop |
+
+**Expected sequential size.** State bits = 16 (count) + 1 (enable) + 1 (sticky flag) + 8 (snapshot) = **26**, plus **1** if the one-clock overflow pulse is its own register: expect **26 or 27 flip-flops** in the gate-level count, and **no latches**. The one adder should appear **once**, 16 bits wide.
+
+**Expected combinational size.** The incrementer dominates: roughly one XOR and one AND per bit of the count. The two port comparators, the 16-input AND and the 8-bit read multiplexer together are smaller than the incrementer. This is a **structural expectation**, not a measured count; record the real numbers in Table 9.3.
+
+**Critical path (reading, not measurement).** The longest path is the carry through the incrementer from the count register, through the clear/hold multiplexer, back to the count register's input. The overflow compare runs in parallel with it. This path is much shorter than the CPU's ROM-to-registers path (Section 15, bottleneck 1), so **the timer is not what limits the clock**. No delay in nanoseconds is claimed.
+
+**How the timer differs from the watchdog in hardware.** The timer counts *up* and compares against `FFFF`; the watchdog counts *down* through a prescaler and compares against `0`, and has an 8-bit comparator that checks the key `A5` before it reloads. The timer has the snapshot register; the watchdog has none. The timer never drives the CPU reset; the watchdog's `reset_req` does.
+
+**Checks performed on the timer netlist.**
+
+| Check | How | Pass condition |
+|---|---|---|
+| no inferred latches | read the `proc` log; `$dlatch` count in `stat` | none |
+| one 16-bit adder | `stat` at the RTL stage | `$add` count 1 |
+| flip-flop count | `stat` at the gate stage | 26 or 27 |
+| structural sanity | `check -assert` | no error |
+| same behaviour as RTL | Step 10 with `tb/tb_timer.v` | same PASS |
+
+### 9.6 Results to record
+
+Run `make synth`; it writes `build/synth/summary.md`. Paste its tables here, and put the Yosys version in the caption.
+
+**Table 9.2 — Whole design (`dsd8_top`, Yosys ⟨version⟩).**
+
+| Stage | Cells | Flip-flop cells | Latch cells |
+|---|---:|---:|---:|
+| RTL (after `proc`, `opt`) | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ |
+| generic (after `synth`) | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ |
+| gates (after `abc`) | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ |
+
+**Table 9.3 — Timer alone (Yosys ⟨version⟩).**
+
+| Stage | Cells | Flip-flop cells | Latch cells | Expected |
+|---|---:|---:|---:|---|
+| RTL | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ | one 16-bit `$add` |
+| generic | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ | 26 or 27 flip-flops, 0 latches |
+| gates | ⟨from run⟩ | ⟨from run⟩ | ⟨from run⟩ | same |
+
+**Table 9.4 — Each module as its own top.** One row per module from `scripts/synth_modules.sh`: gate cells, flip-flop cells, latch cells. ⟨from run⟩
+
+**Figures to include.** `build/synth/top_hierarchy.svg` (instance tree), `build/synth/timer_rtl.svg` (word-level timer schematic: compare it with Figure 9.2), `build/synth/timer_gates.svg` (gate-level timer). Copy them to `doc/img/` and link them here.
+
+**Limits of this synthesis.** The counts are for a *generic gate library*, not for any real chip. Yosys gives no timing and no routing. The FPGA mapping (`synth_top_xc7.ys`) gives look-up-table and flip-flop counts but is still not place-and-route. Post-synthesis simulation on the timer is evidence of equivalence for the tested cases only. See Section 17, L15 and L19.
+
+---
+
+## 10. Process of development
 
 ```mermaid
 flowchart TD
@@ -507,7 +1085,7 @@ We followed the bring-up order the specification recommends, one new path at a t
 
 ---
 
-## 10. Module-by-module implementation and integration
+## 11. Module-by-module implementation and integration
 
 | File | Owner | Role | Test |
 |---|---|---|---|
@@ -555,7 +1133,7 @@ else if (ctrl_reg[0]) begin ... end
 
 ---
 
-## 11. Reported bugs and how they were resolved
+## 12. Reported bugs and how they were resolved
 
 The Git history was not available when this table was written, so **no commit hashes or time costs are recorded**. Fill in the commit IDs from `git log` before submission. *Found by* values: unit test, conformance diff, build, review, inspection.
 
@@ -563,7 +1141,7 @@ The Git history was not available when this table was written, so **no commit ha
 |---|---|---|---|---|
 | 1 | `rtl/dsd8_cpu.v` | **ADD never set the carry flag.** `0xFF + 0x01` left C = 0, so `BCS` after an ADD went the wrong way; the first samples passed because none used carry after an ADD | directed flags program diffed against the golden trace (`sample08_flags_carry`) | sum widened to 9 bits before taking the carry; regression `sample08_flags_carry.asm` — **fixed** |
 | 2 | `rtl/prog_counter.v` | **Nothing compiled** (0/11 unit tests, 0/8 programs): `'prog_counter' has already been declared`. A merge kept two copies of the module | `make test` on a fresh copy | placeholder copy deleted; afterwards 11/11 unit tests — **fixed** |
-| 3 | `tools/dsd8sim.py` vs our peripherals | `sample04`–`07` differ at the first peripheral read (golden model answers 0x00 for the watchdog, returns 0 for timer status/high byte, and never advances the timer count) | `make conformance`, first differing line; confirmed by reading the golden model | **open** — needs a watchdog and 16-bit-timer model in a *copy* of the golden simulator (Section 16) |
+| 3 | `tools/dsd8sim.py` vs our peripherals | `sample04`–`07` differ at the first peripheral read (golden model answers 0x00 for the watchdog, returns 0 for timer status/high byte, and never advances the timer count) | `make conformance`, first differing line; confirmed by reading the golden model | **open** — needs a watchdog and 16-bit-timer model in a *copy* of the golden simulator (Section 17) |
 | 4 | repository | build outputs `tb/a.out`, `rtl/watchdog_timer.v.out` committed | review | delete; add `*.out` to `.gitignore` |
 | 5 | design | reading a 16-bit counter over an 8-bit bus can return a torn value | design analysis | snapshot register (D5) — **fixed by design** |
 | 6 | docs | an earlier watchdog note gave a 10 ms example with PRESC = 9999, impossible with an 8-bit prescaler | review against RTL | corrected (max timeout 65 536 clocks) |
@@ -591,7 +1169,7 @@ rtl/prog_counter.v:58: error: 'prog_counter' has already been declared in this s
 
 ---
 
-## 12. Testbench design strategy
+## 13. Testbench design strategy
 
 Verification is layered; a failure at a higher layer is cheap to debug because the layers below already pass.
 
@@ -624,11 +1202,11 @@ Verification is layered; a failure at a higher layer is cheap to debug because t
 2. **Test the corners, not the middle.** The carry bug lived in the one case the first programs never exercised.
 3. **A clean build is a test.** A directed corner program found the carry bug; one failed compile found the duplicated module.
 
-**What the ALU random test does and does not show.** It checks `alu.v` — the standalone module — against a reference. Because the integrated core does not instantiate `alu.v`, this does **not** by itself verify the arithmetic inside `dsd8_cpu`; that is checked only through the conformance programs. Corner operands are driven against a constant `0x01` for ADD and SUB only, and no coverage counters are printed, so R25 is only partly evidenced (Section 16, L5).
+**What the ALU random test does and does not show.** It checks `alu.v` — the standalone module — against a reference. Because the integrated core does not instantiate `alu.v`, this does **not** by itself verify the arithmetic inside `dsd8_cpu`; that is checked only through the conformance programs. Corner operands are driven against a constant `0x01` for ADD and SUB only, and no coverage counters are printed, so R25 is only partly evidenced (Section 17, L5).
 
 ---
 
-## 13. Performance on our testbenches and on others'
+## 14. Performance on our testbenches and on others'
 
 ### Unit testbenches (team run: `make test`)
 
@@ -655,7 +1233,7 @@ Verification is layered; a failure at a higher layer is cheap to debug because t
 | `sample08_flags_carry` | PASS | carry, overflow and SHL carry decisions |
 | **Total** | **4 / 8** | the four differences are at peripheral reads, not in instruction flow |
 
-**Why the four differ (confirmed by reading `tools/dsd8sim.py`).** The supplied golden model implements only the standard reference timer: it never increments `timer_count`, returns 0 for `0x31` and `0x32`, and has no watchdog ports at all. In the golden trace of `sample05`, the line `IN R7, 0x54` (`ee54`) therefore shows `rf_data = 00`, whereas the program's own comment expects `0x03`. The comments in `sample06` and `sample07` say the golden simulator counts one timer tick per instruction; **the supplied `dsd8sim.py` does not do this**. Closing the gap needs a model of our peripherals in a copy of the simulator (Section 16, L2).
+**Why the four differ (confirmed by reading `tools/dsd8sim.py`).** The supplied golden model implements only the standard reference timer: it never increments `timer_count`, returns 0 for `0x31` and `0x32`, and has no watchdog ports at all. In the golden trace of `sample05`, the line `IN R7, 0x54` (`ee54`) therefore shows `rf_data = 00`, whereas the program's own comment expects `0x03`. The comments in `sample06` and `sample07` say the golden simulator counts one timer tick per instruction; **the supplied `dsd8sim.py` does not do this**. Closing the gap needs a model of our peripherals in a copy of the simulator (Section 17, L2).
 
 > Earlier drafts quoted "240 / 240 saved trace records match". 240 is the retired-instruction total of `sample01`–`05` (51 + 44 + 65 + 28 + 52). We could not reproduce a match for `sample04` and `sample05` against the supplied golden model, so **we do not quote 240 / 240**.
 
@@ -672,7 +1250,7 @@ Verification is layered; a failure at a higher layer is cheap to debug because t
 
 ---
 
-## 14. CPI, bottlenecks and possible design improvements
+## 15. CPI, bottlenecks and possible design improvements
 
 **Definition.** CPI = active clock cycles from reset release to `halted`, divided by retired instructions (trace lines). Cycles are counted at the clock edge, so retire sequence numbers are not wall-clock time.
 
@@ -715,10 +1293,11 @@ At an assumed 100 MHz clock (**not timing-closed**), the 51-instruction multiply
 | Wider prescaler or slow clock-enable for the watchdog | millisecond timeouts at 100 MHz | more registers |
 | Pipelining fetch and execute | higher throughput | hazards; retirement order must stay exact |
 | FPGA timing closure | a real maximum frequency | tool flow |
+| Replace the model-derived diagrams of Sections 7.2 and 8.3 with GTKWave captures | evidence from the RTL itself rather than from the model | run each sample with `$dumpvars`, export screenshots |
 
 ---
 
-## 15. Key takeaways, challenges and lessons learned
+## 16. Key takeaways, challenges and lessons learned
 
 ### Our understanding of the development cycle
 
@@ -752,7 +1331,7 @@ Every stage produced something the next stage could check against. A bug is chea
 
 ---
 
-## 16. Known limitations and open items
+## 17. Known limitations and open items
 
 Items found by reading the RTL and tools are marked **(R)**; none of them has been exercised in simulation by us yet.
 
@@ -776,10 +1355,12 @@ Items found by reading the RTL and tools are marked **(R)**; none of them has be
 | L16 | **UART and SLOW_ECHO** | reference simulation models only; the board top ties these ports off |
 | L17 | **Interrupts** | none; peripherals are polled |
 | L18 | **Spec wording** | the specification's §8.2 example trace (`140D …`) and Appendix B hex image (`120D …`) differ in register numbering for the first `LDI`; the supplied tools produce `120D` for `LDI R1, 13`, which is what we follow |
+| L19 | **Yosys results not recorded** | scripts and procedure are in Section 9; run `make synth`, then fill Tables 9.2 to 9.4. Until then no synthesis figure is claimed |
+| L20 | **Timing diagrams are model-derived** | Figures 7.6–7.10 and 8.2–8.6 come from the golden-simulator results and the RTL timing rules, not from a waveform dump |
 
 ---
 
-## 17. References
+## 18. References
 
 1. Course staff. *DSD-8 Processor — Design and Verification Specification*, version 1.0 (frozen architecture, requirements R1–R25, trace format, worked examples).
 2. Course staff. *Architecture and Toolchain Guide* (class slides) and *Web-page Report Requirement*.
@@ -795,12 +1376,14 @@ Items found by reading the RTL and tools are marked **(R)**; none of them has be
 12. D. A. Patterson, J. L. Hennessy. *Computer Organization and Design: The Hardware/Software Interface.* Morgan Kaufmann.
 13. Digilent. *Basys 3 Reference Manual.* <https://digilent.com/reference/programmable-logic/basys-3/reference-manual>
 14. J. Ganssle. *Great Watchdogs.* <https://www.ganssle.com/watchdogs.htm>
+15. C. Wolf et al. *Yosys Open SYnthesis Suite: manual and command reference.* <https://yosyshq.net/yosys/documentation.html>
+16. Graphviz. *Graphviz documentation* (used by Yosys `show`). <https://graphviz.org/documentation/>
 
 > Keep this list to sources you actually used. Remove any entry the team did not consult.
 
 ---
 
-## 18. How to run everything
+## 19. How to run everything
 
 Install Python 3, Make, Icarus Verilog 12 and Verilator (Windows: add them to `PATH`, or use WSL). From the project root:
 
@@ -809,6 +1392,8 @@ Install Python 3, Make, Icarus Verilog 12 and Verilator (Windows: add them to `P
 | `make lint` | Verilator `-Wall` static check of `rtl/` |
 | `make test` | compiles and runs all 11 unit testbenches (`PASS` / `FAIL`) |
 | `make conformance` | assembles each program in `tests/conformance/`, runs the golden simulator and the RTL, diffs the traces |
+| `make synth` | Yosys synthesis of the timer, the whole design and each module; writes `build/synth/summary.md` (add the target from `Makefile.synth.snippet`) |
+| `python3 scripts/list_ports.py` | print every module's ports, directions and widths |
 | `make all` | lint, then unit tests, then conformance |
 | `python3 scripts/run_conformance.py sample05_watchdog_hang` | one program only |
 | `python3 tools/dsd8asm.py tests/conformance/sample01_multiply.asm -o program.hex --listing sample01.lst` | assemble one program |
@@ -820,15 +1405,15 @@ Install Python 3, Make, Icarus Verilog 12 and Verilator (Windows: add them to `P
 
 ---
 
-## 19. Video
+## 20. Video
 
 Video link: **to be added once the video is uploaded.**
 
-The required 5–10 minute video follows the order of this README: project goal and team (§1, §4) → base CPU and instruction execution (§6, §7) → assembler and trace comparison (§3, §12) → timer (§8.1) → watchdog, healthy and missed-kick demonstrations (§8.2) → results, CPI and limitations (§13, §14, §16) → lessons learned (§15). Every member speaks about the modules they own (§1).
+The required 5–10 minute video follows the order of this README: project goal and team (§1, §4) → base CPU and instruction execution (§6, §7) → assembler and trace comparison (§3, §13) → timer (§8.1) → watchdog, healthy and missed-kick demonstrations (§8.2) → results, CPI and limitations (§14, §15, §17) → lessons learned (§16). Every member speaks about the modules they own (§1).
 
 ---
 
-## 20. Repository layout
+## 21. Repository layout
 
 ```text
 rtl/            13 Verilog files: dsd8_top, dsd8_cpu, prog_counter, instr_memory, instr_decoder,
@@ -838,9 +1423,11 @@ tb/             11 unit/system testbenches + the supplied harness tb_dsd8.v
 tests/          conformance/ : sample01 .. sample08 assembly programs
 tools/          dsd8asm.py (assembler), dsd8sim.py (golden simulator)        [supplied]
 sim/            peripherals.v: UART and SLOW_ECHO models                     [supplied]
-scripts/        run_unit_tests.py, run_conformance.py, lint.sh, view_waveform.py, install_hooks.sh
-doc/            report and bug-log templates, img/ (overview, timer, watchdog figures)
-docs/timing/    conceptual timing drawings (SVG)
+scripts/        run_unit_tests.py, run_conformance.py, lint.sh, view_waveform.py, install_hooks.sh,
+                synth_modules.sh, yosys_summary.py, list_ports.py
+synth/          synth_top.ys, synth_timer.ys, synth_top_xc7.ys   (Yosys scripts, Section 9)
+doc/            report and bug-log templates, img/ (overview, delegation, timer, watchdog figures)
+docs/timing/    conceptual timing drawings (SVG); fig7_6 .. fig7_10 (base CPU) and fig8_2 .. fig8_6 (timer, watchdog)
 documentation/  README_TIMER.md, README_WATCHDOG.md, PRESENTATION_VISUALS.md, diagrams/
 githooks/       pre-push hook          Makefile, run_tests.py/.bat/.ps1, view_waveform.bat
 index.html      interactive demo page
