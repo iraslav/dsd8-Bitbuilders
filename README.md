@@ -3,6 +3,7 @@
 **An 8-bit Harvard microprocessor in Verilog, extended with a 16-bit programmable timer and a watchdog counter on the I/O bus**
 
 Digital System Design · End-of-semester project · Sukkur IBA University
+<img width="1672" height="941" alt="Team Bit Builders_ DSD-8 Delegation" src="https://github.com/user-attachments/assets/e0dce5d9-e6ac-46b1-a26f-12ac38931e93" />
 
 | Member | Role | Owns (frozen spec modules) |
 |---|---|---|
