@@ -5,15 +5,10 @@
 Digital System Design · End-of-semester project · Sukkur IBA University
 <img width="1672" height="941" alt="Team Bit Builders_ DSD-8 Delegation" src="https://github.com/user-attachments/assets/e0dce5d9-e6ac-46b1-a26f-12ac38931e93" />
 
-| Member | Role | Owns (frozen spec modules) |
-|---|---|---|
-| **Shiffa Munir** (A) | fetch path | `prog_counter`, `instr_memory`, `instr_decoder` |
-| **Aliza Fazal** (B) | datapath | `register_file`, `alu`, `flags_reg` |
-| **Noshaba Parveen** (C) | control and I/O | `data_memory`, `control_unit`, `io_bus` |
 
 ![DSD-8 system overview](doc/img/system-overview.png)
 
-*How to read it:* the CPU is at the top. The I/O bus is the only path to the two peripherals we added. The left branch is the **timer** (counts up, measures time). The right branch is the **watchdog** (counts down, detects a hung program, lights LED 7 and can reset the CPU). The instruction set was not changed: both peripherals are reached with ordinary `IN` / `OUT`.
+The CPU is at the top. The I/O bus is the only path to the two peripherals we added. The left branch is the **timer** (counts up, measures time). The right branch is the **watchdog** (counts down, detects a hung program, lights LED 7 and can reset the CPU). The instruction set was not changed: both peripherals are reached with ordinary `IN` / `OUT`.
 
 ---
 
